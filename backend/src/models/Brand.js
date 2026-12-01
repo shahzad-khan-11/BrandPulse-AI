@@ -78,6 +78,11 @@ const brandSchema = new mongoose.Schema(
       default: 'Hindi',
       index: true,
     },
+    isPublic: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
   },
   {
     timestamps: true,

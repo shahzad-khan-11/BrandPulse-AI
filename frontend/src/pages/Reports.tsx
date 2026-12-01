@@ -391,30 +391,32 @@ const Reports: React.FC = () => {
 
   // Helper to determine health color classes
   const getHealthColorClass = (score: number) => {
-    if (score >= 80) return 'text-emerald-500 border-emerald-500/20 bg-emerald-500/10';
-    if (score >= 50) return 'text-amber-500 border-amber-500/20 bg-amber-500/10';
-    return 'text-rose-500 border-rose-500/20 bg-rose-500/10';
+    if (score >= 80) return 'text-[#16A36A] border-[#16A36A]/25 bg-[#E8F8F0]';
+    if (score >= 50) return 'text-[#C87D0A] border-[#F4A62A]/30 bg-[#FFF8EB]';
+    return 'text-[#EF476F] border-[#EF476F]/25 bg-[#FFF0F3]';
   };
 
   const getPriorityBadge = (p: 'high' | 'medium' | 'low') => {
-    const base = "px-2 py-0.5 rounded-full text-xxs font-extrabold uppercase tracking-wider border shadow-sm shrink-0";
+    const base = "px-2 py-0.5 rounded-full text-xxs font-extrabold uppercase tracking-wider border shrink-0";
     switch (p) {
       case 'high':
-        return <span className={`${base} bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/20`}>High</span>;
+        return <span className={`${base} bg-[#FFF0F3] text-[#EF476F] border-[#EF476F]/20`}>High</span>;
       case 'medium':
-        return <span className={`${base} bg-amber-500/15 text-amber-605 dark:text-amber-405 border-amber-500/20`}>Medium</span>;
+        return <span className={`${base} bg-[#FFF8EB] text-[#C87D0A] border-[#F4A62A]/25`}>Medium</span>;
       case 'low':
       default:
-        return <span className={`${base} bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20`}>Low</span>;
+        return <span className={`${base} bg-[#E8F8F0] text-[#16A36A] border-[#16A36A]/20`}>Low</span>;
     }
   };
 
   if (brands.length === 0 && !loading) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center glass-panel p-8">
-        <Building className="h-16 w-16 text-slate-400 dark:text-slate-500 mb-4 animate-pulse" />
-        <h3 className="text-xl font-black text-slate-200">No Monitored Brands</h3>
-        <p className="text-slate-500 max-w-sm mt-2 text-xs leading-relaxed">
+        <div className="h-14 w-14 rounded-2xl bg-[#F1EDFF] border border-[#6D4AFF]/15 flex items-center justify-center mb-4">
+          <Building className="h-7 w-7 text-[#6D4AFF]" />
+        </div>
+        <h3 className="text-xl font-black text-[#171A2B]">No Monitored Brands</h3>
+        <p className="text-[#687087] max-w-sm mt-2 text-xs leading-relaxed">
           Configure a brand profile first to activate executive report compiles.
         </p>
       </div>
@@ -422,14 +424,14 @@ const Reports: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in text-slate-100 font-sans">
+    <div className="space-y-6 animate-fade-in text-[#171A2B] font-sans">
       
       {/* Toast alert banner */}
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-[99999] flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-2xl border transition-all ${
+        <div className={`fixed bottom-6 right-6 z-[99999] flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-lg border transition-all ${
           toast.success 
-            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 shadow-emerald-950/40' 
-            : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-450 shadow-rose-950/40'
+            ? 'bg-[#E8F8F0] border-[#16A36A]/30 text-[#16A36A]' 
+            : 'bg-[#FFF0F3] border-[#EF476F]/30 text-[#EF476F]'
         }`}>
           <CheckCircle className="h-5 w-5" />
           <span className="text-xs font-semibold">{toast.message}</span>
@@ -437,16 +439,16 @@ const Reports: React.FC = () => {
       )}
 
       {/* Page Header, Brand selector and tab toggles */}
-      <div className="glass-panel p-6 flex flex-col md:flex-row justify-between items-center gap-4 bg-slate-900/40">
+      <div className="glass-panel p-6 flex flex-col md:flex-row justify-between items-center gap-4">
         <div className="flex items-center gap-3">
-          <Building className="h-4.5 w-4.5 text-indigo-500 dark:text-indigo-400" />
+          <Building className="h-4.5 w-4.5 text-[#6D4AFF]" />
           <select
             value={selectedBrandId}
             onChange={(e) => setSelectedBrandId(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold focus:ring-1 focus:ring-indigo-500 text-slate-200 outline-none cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-white border border-[#E8EAF2] text-xs font-bold focus:border-[#6D4AFF] text-[#171A2B] outline-none cursor-pointer"
           >
             {brands.map((b) => (
-              <option key={b._id} value={b._id} className="bg-slate-900 text-slate-100">
+              <option key={b._id} value={b._id}>
                 {b.name}
               </option>
             ))}
@@ -454,17 +456,17 @@ const Reports: React.FC = () => {
         </div>
 
         {/* Tab triggers */}
-        <div className="flex bg-slate-950 p-1 rounded-2xl border border-slate-800/80 text-xs font-semibold shadow-inner">
+        <div className="flex bg-[#F8F9FC] p-1 rounded-2xl border border-[#E8EAF2] text-xs font-semibold">
           <button 
             onClick={() => setActiveSubTab('executive')} 
-            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 ${activeSubTab === 'executive' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-800 dark:hover:text-white'}`}
+            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${activeSubTab === 'executive' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B]'}`}
           >
             <Sparkles className="h-3.5 w-3.5" />
             AI Executive Reports
           </button>
           <button 
             onClick={() => setActiveSubTab('manual')} 
-            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 ${activeSubTab === 'manual' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-800 dark:hover:text-white'}`}
+            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${activeSubTab === 'manual' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B]'}`}
           >
             <Upload className="h-3.5 w-3.5" />
             Manual Uploads
@@ -476,7 +478,7 @@ const Reports: React.FC = () => {
           {activeSubTab === 'manual' ? (
             <button
               onClick={() => setShowManualModal(true)}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs shadow-lg shadow-indigo-500/20 transition-all flex items-center gap-1.5 active:scale-[0.98]"
+              className="px-4 py-2.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs transition-all flex items-center gap-1.5 active:scale-[0.98] cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               Upload PDF Report
@@ -485,7 +487,7 @@ const Reports: React.FC = () => {
             <button
               onClick={handleAutoGenerateExecReport}
               disabled={generatingExec || brands.length === 0}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-600 hover:to-purple-600 hover:shadow-indigo-500/20 text-white font-extrabold text-xs shadow-lg shadow-indigo-600/15 transition-all flex items-center gap-1.5 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-extrabold text-xs transition-all flex items-center gap-1.5 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {generatingExec ? (
                 <>
@@ -494,7 +496,7 @@ const Reports: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-3.5 w-3.5 text-purple-200 animate-pulse" />
+                  <Sparkles className="h-3.5 w-3.5 text-white/90" />
                   <span>Generate AI Report</span>
                 </>
               )}
@@ -506,14 +508,14 @@ const Reports: React.FC = () => {
       {/* Reports feed display list */}
       {loading ? (
         <div className="h-64 flex items-center justify-center">
-          <div className="animate-spin h-8 w-8 border-4 border-indigo-500 border-t-transparent rounded-full" />
+          <div className="animate-spin h-8 w-8 border-4 border-[#6D4AFF] border-t-transparent rounded-full" />
         </div>
       ) : activeSubTab === 'manual' ? (
         /* MANUAL REPORTS UPLOAD LIST */
         manualReports.length === 0 ? (
-          <div className="text-center py-20 glass-panel bg-slate-900/40 p-8">
-            <FileText className="h-12 w-12 text-slate-400 mx-auto mb-4" />
-            <p className="text-slate-500 text-sm">No manual document uploads registered for this brand.</p>
+          <div className="text-center py-20 glass-panel p-8">
+            <FileText className="h-12 w-12 text-[#6D4AFF]/60 mx-auto mb-4" />
+            <p className="text-[#687087] text-sm">No manual document uploads registered for this brand.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -521,34 +523,34 @@ const Reports: React.FC = () => {
               <div 
                 key={report._id}
                 style={{ animationDelay: `${idx * 75}ms` }}
-                className="glass-panel p-6 bg-slate-900/40 flex flex-col justify-between hover-lift transition-all duration-300 animate-scale-up border-slate-800 relative overflow-hidden"
+                className="glass-panel p-6 flex flex-col justify-between hover-lift transition-all duration-300 animate-scale-up hover:border-[#6D4AFF]/35 relative overflow-hidden"
               >
-                <div className="absolute top-0 left-0 right-0 h-0.5 bg-indigo-500/30" />
+                <div className="absolute top-0 left-0 right-0 h-1 bg-[#6D4AFF]" />
                 <div className="space-y-2">
-                  <h4 className="font-extrabold text-sm text-slate-200 truncate">{report.name}</h4>
-                  <p className="text-slate-400 text-xxs font-mono uppercase">
+                  <h4 className="font-extrabold text-sm text-[#171A2B] truncate">{report.name}</h4>
+                  <p className="text-[#687087] text-xxs font-mono uppercase">
                     Uploaded: {new Date(report.createdAt).toLocaleDateString()}
                   </p>
-                  <p className="text-slate-700 dark:text-slate-355 text-xs leading-relaxed line-clamp-3 bg-slate-950/20 p-2.5 rounded-lg border border-slate-200 dark:border-slate-900/50">
+                  <p className="text-[#4B5565] text-xs leading-relaxed line-clamp-3 bg-[#F8F9FC] p-2.5 rounded-lg border border-[#E8EAF2]">
                     {report.summary || 'No overview summary provided.'}
                   </p>
                 </div>
                 
-                <div className="flex gap-2 mt-4 pt-3 border-t border-slate-200 dark:border-slate-900">
+                <div className="flex gap-2 mt-4 pt-3 border-t border-[#E8EAF2]">
                   {report.fileUrl && (
                     <a
                       href={`${api.defaults.baseURL?.replace('/api', '')}${report.fileUrl}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-200 text-center font-bold text-xxs transition-colors flex items-center justify-center gap-1.5"
+                      className="flex-1 px-3 py-2 rounded-lg bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#171A2B] text-center font-bold text-xxs transition-colors flex items-center justify-center gap-1.5"
                     >
-                      <Download className="h-3.5 w-3.5 text-indigo-500" />
+                      <Download className="h-3.5 w-3.5 text-[#6D4AFF]" />
                       Download
                     </a>
                   )}
                   <button
                     onClick={() => deleteManualReport(report._id)}
-                    className="px-3 py-2 rounded-lg bg-red-500/10 hover:bg-red-550/20 text-red-650 dark:text-red-405 font-bold text-xxs transition-colors flex items-center justify-center gap-1.5"
+                    className="px-3 py-2 rounded-lg bg-[#FFF0F3] hover:bg-[#FFE3EA] text-[#EF476F] font-bold text-xxs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Delete
@@ -559,11 +561,11 @@ const Reports: React.FC = () => {
           </div>
         )
       ) : (
-        /* EXECUTIVE INTELLIGENCE REPORTS LIST (STORY 5 HISTORY) */
+        /* EXECUTIVE INTELLIGENCE REPORTS LIST */
         execReports.length === 0 ? (
-          <div className="text-center py-20 glass-panel bg-slate-900/40 p-8">
-            <Sparkles className="h-12 w-12 text-slate-400 mx-auto mb-4 animate-pulse" />
-            <p className="text-slate-500 text-sm">No executive AI summaries generated yet.</p>
+          <div className="text-center py-20 glass-panel p-8">
+            <Sparkles className="h-12 w-12 text-[#6D4AFF]/60 mx-auto mb-4" />
+            <p className="text-[#687087] text-sm">No executive AI summaries generated yet.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -571,17 +573,16 @@ const Reports: React.FC = () => {
               <div 
                 key={report._id}
                 style={{ animationDelay: `${idx * 75}ms` }}
-                className="glass-panel p-6 bg-slate-900/40 flex flex-col justify-between hover-lift transition-all duration-300 animate-scale-up border-slate-800 relative overflow-hidden"
+                className="glass-panel p-6 flex flex-col justify-between hover-lift transition-all duration-300 animate-scale-up hover:border-[#6D4AFF]/35 relative overflow-hidden"
               >
-                {/* Sentiment health score indicator line */}
-                <div className={`absolute top-0 left-0 right-0 h-0.5 ${
-                  report.stats.brandHealthScore >= 80 ? 'bg-emerald-500' :
-                  report.stats.brandHealthScore >= 50 ? 'bg-amber-500' : 'bg-rose-500'
+                <div className={`absolute top-0 left-0 right-0 h-1 ${
+                  report.stats.brandHealthScore >= 80 ? 'bg-[#16A36A]' :
+                  report.stats.brandHealthScore >= 50 ? 'bg-[#F4A62A]' : 'bg-[#EF476F]'
                 }`} />
 
                 <div className="space-y-3">
                   <div className="flex justify-between items-start gap-4">
-                    <h4 className="font-extrabold text-sm text-slate-200 leading-tight truncate flex-1" title={report.name}>
+                    <h4 className="font-extrabold text-sm text-[#171A2B] leading-tight truncate flex-1" title={report.name}>
                       {report.name}
                     </h4>
                     <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest border shrink-0 ${getHealthColorClass(report.stats.brandHealthScore)}`}>
@@ -589,61 +590,60 @@ const Reports: React.FC = () => {
                     </span>
                   </div>
 
-                  <p className="text-slate-400 text-xxs font-semibold uppercase tracking-wider flex items-center gap-1">
+                  <p className="text-[#687087] text-xxs font-semibold uppercase tracking-wider flex items-center gap-1">
                     <Calendar className="h-3 w-3" />
                     Generated: {new Date(report.createdAt).toLocaleDateString()}
                   </p>
 
-                  <p className="text-slate-350 text-xs leading-relaxed line-clamp-3 bg-slate-950/20 p-2.5 rounded-lg border border-slate-200 dark:border-slate-900/60 font-semibold italic">
+                  <p className="text-[#4B5565] text-xs leading-relaxed line-clamp-3 bg-[#F8F9FC] p-2.5 rounded-lg border border-[#E8EAF2] font-semibold italic">
                     {report.aiSummary.brandHealthSummary}
                   </p>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-900 flex flex-wrap gap-1.5 justify-between">
+                <div className="mt-4 pt-3 border-t border-[#E8EAF2] flex flex-wrap gap-1.5 justify-between">
                   <div className="flex gap-1.5 flex-1">
                     <button
                       onClick={() => openReportView(report)}
-                      className="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-200 font-bold text-xxs transition-colors flex items-center gap-1.5"
+                      className="px-2.5 py-2 rounded-lg bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#171A2B] font-bold text-xxs transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Eye className="h-3.5 w-3.5 text-indigo-500" />
+                      <Eye className="h-3.5 w-3.5 text-[#6D4AFF]" />
                       View
                     </button>
                     
                     <button
                       onClick={() => regenerateExecReport(report._id)}
-                      className="p-2 rounded-lg bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-200 transition-colors"
+                      className="p-2 rounded-lg bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#6D4AFF] transition-colors cursor-pointer"
                       title="Regenerate Report"
                     >
-                      <RefreshCw className="h-3.5 w-3.5 text-purple-500" />
+                      <RefreshCw className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
-                  {/* Export Options dropdown style */}
                   <div className="flex gap-1">
                     <button
                       onClick={() => downloadExecReport(report._id, 'pdf')}
-                      className="px-2 py-2 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-extrabold text-[9px] uppercase tracking-wider border border-indigo-500/15"
+                      className="px-2 py-2 rounded-lg bg-[#F1EDFF] hover:bg-[#E7E0FF] text-[#6D4AFF] font-extrabold text-[9px] uppercase tracking-wider border border-[#6D4AFF]/15 cursor-pointer"
                       title="Export PDF"
                     >
                       PDF
                     </button>
                     <button
                       onClick={() => downloadExecReport(report._id, 'csv')}
-                      className="px-2 py-2 rounded-lg bg-amber-500/10 hover:bg-amber-550/20 text-amber-605 dark:text-amber-400 font-extrabold text-[9px] uppercase tracking-wider border border-amber-500/15"
+                      className="px-2 py-2 rounded-lg bg-[#FFF8EB] hover:bg-[#FEECC8] text-[#C87D0A] font-extrabold text-[9px] uppercase tracking-wider border border-[#F4A62A]/25 cursor-pointer"
                       title="Export CSV"
                     >
                       CSV
                     </button>
                     <button
                       onClick={() => downloadExecReport(report._id, 'json')}
-                      className="px-2 py-2 rounded-lg bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-600 dark:text-slate-300 font-extrabold text-[9px] uppercase tracking-wider border border-slate-200 dark:border-slate-700"
+                      className="px-2 py-2 rounded-lg bg-[#F8F9FC] hover:bg-[#F1EDFF] text-[#171A2B] font-extrabold text-[9px] uppercase tracking-wider border border-[#E8EAF2] cursor-pointer"
                       title="Export JSON"
                     >
                       JSON
                     </button>
                     <button
                       onClick={() => deleteExecReport(report._id)}
-                      className="p-2 rounded-lg bg-red-500/10 hover:bg-red-550/20 text-red-650 dark:text-red-405 transition-colors"
+                      className="p-2 rounded-lg bg-[#FFF0F3] hover:bg-[#FFE3EA] text-[#EF476F] transition-colors cursor-pointer"
                       title="Delete Report"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -656,36 +656,35 @@ const Reports: React.FC = () => {
         )
       )}
 
-      {/* GENERATE EXECUTIVE REPORT FILTER DIALOG MODAL (STORY 5 DIALOG FILTERS) */}
+      {/* GENERATE EXECUTIVE REPORT FILTER DIALOG MODAL */}
       <EnterpriseModal
         isOpen={showExecModal}
         onClose={() => setShowExecModal(false)}
         title="Generate AI Executive Report"
-        icon={<Sparkles className="h-4.5 w-4.5 text-purple-500" />}
+        icon={<Sparkles className="h-4.5 w-4.5 text-[#6D4AFF]" />}
         maxWidthClass="max-w-lg"
       >
-        <div className="p-6 text-slate-100 text-xs font-semibold select-none">
+        <div className="p-6 text-[#171A2B] text-xs font-semibold select-none">
           <form onSubmit={handleGenerateExecReport} className="space-y-4">
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Report Title</label>
+              <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-1.5">Report Title</label>
               <input
                 type="text"
                 value={execReportName}
                 onChange={(e) => setExecReportName(e.target.value)}
                 placeholder="e.g. Acme Q3 Brand Reputation Report"
                 required
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-200 outline-none focus:border-indigo-505 focus:ring-1 focus:ring-indigo-500/20"
+                className="w-full px-4 py-2.5 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] outline-none focus:border-[#6D4AFF]"
               />
             </div>
 
-            {/* Range Filters */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Timeline Range</label>
+                <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-1.5">Timeline Range</label>
                 <select
                   value={timeRange}
                   onChange={(e: any) => setTimeRange(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-200 outline-none cursor-pointer focus:border-indigo-500"
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] outline-none cursor-pointer focus:border-[#6D4AFF]"
                 >
                   <option value="today">Today</option>
                   <option value="7days">Last 7 Days</option>
@@ -697,43 +696,42 @@ const Reports: React.FC = () => {
               {timeRange === 'custom' && (
                 <div className="grid grid-cols-2 gap-2 col-span-2 sm:col-span-1">
                   <div>
-                    <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Start Date</label>
+                    <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Start Date</label>
                     <input
                       type="date"
                       value={startDate}
                       onChange={(e) => setStartDate(e.target.value)}
                       required
-                      className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950/85 text-slate-200 focus:border-indigo-500 outline-none"
+                      className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] focus:border-[#6D4AFF] outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">End Date</label>
+                    <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">End Date</label>
                     <input
                       type="date"
                       value={endDate}
                       onChange={(e) => setEndDate(e.target.value)}
                       required
-                      className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950/85 text-slate-200 focus:border-indigo-500 outline-none"
+                      className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] focus:border-[#6D4AFF] outline-none"
                     />
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Refinement Filters Grid (Story 5 Requirement) */}
-            <div className="border-t border-slate-800 pt-4 space-y-4">
-              <span className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+            <div className="border-t border-[#E8EAF2] pt-4 space-y-4">
+              <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider flex items-center gap-1.5">
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 Additional Report Filters
               </span>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Language</label>
+                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Language</label>
                   <select
                     value={filterLanguage}
                     onChange={(e) => setFilterLanguage(e.target.value)}
-                    className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950 text-slate-200 outline-none"
+                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
                   >
                     <option value="">All</option>
                     <option value="English">English</option>
@@ -745,11 +743,11 @@ const Reports: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Sentiment</label>
+                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Sentiment</label>
                   <select
                     value={filterSentiment}
                     onChange={(e) => setFilterSentiment(e.target.value)}
-                    className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950 text-slate-200 outline-none"
+                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
                   >
                     <option value="">All</option>
                     <option value="positive">Positive</option>
@@ -759,11 +757,11 @@ const Reports: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Priority</label>
+                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Priority</label>
                   <select
                     value={filterPriority}
                     onChange={(e) => setFilterPriority(e.target.value)}
-                    className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950 text-slate-200 outline-none"
+                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
                   >
                     <option value="">All</option>
                     <option value="critical">Critical</option>
@@ -774,11 +772,11 @@ const Reports: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Source</label>
+                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Source</label>
                   <select
                     value={filterSource}
                     onChange={(e) => setFilterSource(e.target.value)}
-                    className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950 text-slate-200 outline-none"
+                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
                   >
                     <option value="">All</option>
                     <option value="twitter">Twitter</option>
@@ -790,53 +788,52 @@ const Reports: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Country</label>
+                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Country</label>
                   <input
                     type="text"
                     value={filterCountry}
                     onChange={(e) => setFilterCountry(e.target.value)}
                     placeholder="e.g. India"
-                    className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950 text-slate-200 outline-none"
+                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">State</label>
+                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">State</label>
                   <input
                     type="text"
                     value={filterState}
                     onChange={(e) => setFilterState(e.target.value)}
                     placeholder="e.g. Bihar"
-                    className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950 text-slate-200 outline-none"
+                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
                   />
                 </div>
 
                 <div className="col-span-3">
-                  <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">City</label>
+                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">City</label>
                   <input
                     type="text"
                     value={filterCity}
                     onChange={(e) => setFilterCity(e.target.value)}
                     placeholder="e.g. Patna"
-                    className="w-full p-2 text-[10px] rounded-lg border border-slate-800 bg-slate-950 text-slate-200 outline-none"
+                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Action buttons (Sticky footer style inside form wrapper) */}
-            <div className="sticky bottom-0 bg-[#090d16] pt-4 pb-2 mt-4 border-t border-slate-800 flex justify-end gap-3 z-10">
+            <div className="sticky bottom-0 bg-white pt-4 pb-2 mt-4 border-t border-[#E8EAF2] flex justify-end gap-3 z-10">
               <button
                 type="button"
                 onClick={() => setShowExecModal(false)}
-                className="px-4 py-2 rounded-xl border border-slate-800 bg-slate-950 text-slate-350 hover:bg-slate-200 transition-colors font-bold text-xs"
+                className="px-4 py-2 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] hover:bg-[#F8F9FC] transition-colors font-bold text-xs cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={generatingExec}
-                className="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs shadow-md disabled:opacity-50 transition-all flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 {generatingExec ? (
                   <>
@@ -845,7 +842,7 @@ const Reports: React.FC = () => {
                   </>
                 ) : (
                   <>
-                    <Sparkles className="h-3.5 w-3.5 text-purple-200" />
+                    <Sparkles className="h-3.5 w-3.5 text-white/90" />
                     Generate Summary
                   </>
                 )}
@@ -855,67 +852,65 @@ const Reports: React.FC = () => {
         </div>
       </EnterpriseModal>
 
-      {/* VIEW EXECUTIVE REPORT SPECIFIC SUMMARY MODAL (STORY 5 DETAILED VIEW) */}
+      {/* VIEW EXECUTIVE REPORT SPECIFIC SUMMARY MODAL */}
       <EnterpriseModal
         isOpen={!!selectedReport}
         onClose={() => setSelectedReport(null)}
         title={selectedReport ? `Executive Brand Summary: ${selectedReport.name}` : 'Executive Brand Summary'}
-        icon={<BookOpen className="h-4.5 w-4.5 text-indigo-500" />}
+        icon={<BookOpen className="h-4.5 w-4.5 text-[#6D4AFF]" />}
         maxWidthClass="max-w-3xl"
       >
         {selectedReport && (
-          <div className="p-6 text-slate-100 text-xs font-semibold select-none space-y-6">
-            {/* Split analytics grid */}
+          <div className="p-6 text-[#171A2B] text-xs font-semibold select-none space-y-6">
             <div className="grid grid-cols-3 gap-4">
-              <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 flex flex-col items-center justify-center text-center">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-2">Health Score</span>
+              <div className="p-4 rounded-2xl bg-[#F8F9FC] border border-[#E8EAF2] flex flex-col items-center justify-center text-center">
+                <span className="text-[10px] font-bold text-[#687087] uppercase tracking-wide mb-2">Health Score</span>
                 <div className={`h-16 w-16 rounded-full border-2 flex flex-col items-center justify-center font-black ${getHealthColorClass(selectedReport.stats.brandHealthScore)}`}>
                   <span className="text-lg">{selectedReport.stats.brandHealthScore}%</span>
                 </div>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 col-span-2">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block mb-2">Sentiment Split</span>
+              <div className="p-4 rounded-2xl bg-[#F8F9FC] border border-[#E8EAF2] col-span-2">
+                <span className="text-[10px] font-bold text-[#687087] uppercase tracking-wide block mb-2">Sentiment Split</span>
                 <div className="grid grid-cols-3 gap-2 text-center text-[10px] font-bold pt-1.5">
-                  <div className="text-emerald-500 bg-emerald-500/10 p-2 rounded-lg border border-emerald-500/20">
+                  <div className="text-[#16A36A] bg-[#E8F8F0] p-2 rounded-lg border border-[#16A36A]/20">
                     Positive: {selectedReport.stats.sentimentDistribution.positive}
                   </div>
-                  <div className="text-blue-500 bg-blue-500/10 p-2 rounded-lg border border-blue-500/20">
+                  <div className="text-[#C87D0A] bg-[#FFF8EB] p-2 rounded-lg border border-[#F4A62A]/25">
                     Neutral: {selectedReport.stats.sentimentDistribution.neutral}
                   </div>
-                  <div className="text-rose-500 bg-rose-500/10 p-2 rounded-lg border border-rose-500/20">
+                  <div className="text-[#EF476F] bg-[#FFF0F3] p-2 rounded-lg border border-[#EF476F]/20">
                     Negative: {selectedReport.stats.sentimentDistribution.negative}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Detailed texts */}
-            <div className="space-y-4 border-t border-slate-800 pt-4">
+            <div className="space-y-4 border-t border-[#E8EAF2] pt-4">
               <div>
-                <span className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider block mb-1">Brand Health Summary</span>
-                <p className="text-slate-350 leading-relaxed bg-slate-950 p-3 rounded-xl border border-slate-800">
+                <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider block mb-1">Brand Health Summary</span>
+                <p className="text-[#171A2B] leading-relaxed bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
                   {selectedReport.aiSummary.brandHealthSummary}
                 </p>
               </div>
 
               <div>
-                <span className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider block mb-1">Sentiment Overview</span>
-                <p className="text-slate-350 leading-relaxed bg-slate-950 p-3 rounded-xl border border-slate-800">
+                <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider block mb-1">Sentiment Overview</span>
+                <p className="text-[#171A2B] leading-relaxed bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
                   {selectedReport.aiSummary.sentimentOverview}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <span className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider block mb-1">Reputation Risk summary</span>
-                  <p className="text-slate-400 leading-relaxed bg-slate-950 p-3 rounded-xl border border-slate-800">
+                  <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider block mb-1">Reputation Risk summary</span>
+                  <p className="text-[#4B5565] leading-relaxed bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
                     {selectedReport.aiSummary.reputationRisk}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider block mb-1">Threat Vectors Assessment</span>
-                  <p className="text-slate-400 leading-relaxed bg-slate-950 p-3 rounded-xl border border-slate-800">
+                  <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider block mb-1">Threat Vectors Assessment</span>
+                  <p className="text-[#4B5565] leading-relaxed bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
                     {selectedReport.aiSummary.threatSummary}
                   </p>
                 </div>
@@ -923,31 +918,31 @@ const Reports: React.FC = () => {
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <span className="text-[9px] font-bold text-slate-400 uppercase block mb-1">Active Locations</span>
+                  <span className="text-[9px] font-bold text-[#687087] uppercase block mb-1">Active Locations</span>
                   <div className="flex flex-wrap gap-1">
                     {selectedReport.aiSummary.mostActiveLocations.map((l, idx) => (
-                      <span key={idx} className="bg-slate-950 px-2 py-0.5 rounded text-[10px] text-slate-600 dark:text-slate-400 font-semibold flex items-center gap-1">
-                        <MapPin className="h-3 w-3 text-rose-500" />
+                      <span key={idx} className="bg-[#F8F9FC] border border-[#E8EAF2] px-2 py-0.5 rounded text-[10px] text-[#171A2B] font-semibold flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-[#EF476F]" />
                         {l}
                       </span>
                     ))}
                   </div>
                 </div>
                 <div>
-                  <span className="text-[9px] font-bold text-slate-400 uppercase block mb-1">Top Positive Topics</span>
+                  <span className="text-[9px] font-bold text-[#687087] uppercase block mb-1">Top Positive Topics</span>
                   <div className="flex flex-wrap gap-1">
                     {selectedReport.aiSummary.topPositiveTopics.map((t, idx) => (
-                      <span key={idx} className="bg-slate-950 px-2 py-0.5 rounded text-[10px] text-slate-600 dark:text-slate-400 font-semibold">
+                      <span key={idx} className="bg-[#E8F8F0] border border-[#16A36A]/20 px-2 py-0.5 rounded text-[10px] text-[#16A36A] font-semibold">
                         {t}
                       </span>
                     ))}
                   </div>
                 </div>
                 <div>
-                  <span className="text-[9px] font-bold text-slate-400 uppercase block mb-1">Top Negative Topics</span>
+                  <span className="text-[9px] font-bold text-[#687087] uppercase block mb-1">Top Negative Topics</span>
                   <div className="flex flex-wrap gap-1">
                     {selectedReport.aiSummary.topNegativeTopics.map((t, idx) => (
-                      <span key={idx} className="bg-slate-950 px-2 py-0.5 rounded text-[10px] text-slate-650 dark:text-slate-400 font-semibold">
+                      <span key={idx} className="bg-[#FFF0F3] border border-[#EF476F]/20 px-2 py-0.5 rounded text-[10px] text-[#EF476F] font-semibold">
                         {t}
                       </span>
                     ))}
@@ -955,25 +950,24 @@ const Reports: React.FC = () => {
                 </div>
               </div>
 
-              {/* Recommendations list */}
-              <div className="pt-4 border-t border-slate-800 space-y-4">
-                <span className="text-[10px] font-black text-slate-200 uppercase tracking-wider block">Actionable AI Recommendations</span>
+              <div className="pt-4 border-t border-[#E8EAF2] space-y-4">
+                <span className="text-[10px] font-black text-[#171A2B] uppercase tracking-wider block">Actionable AI Recommendations</span>
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {selectedReport.aiSummary.recommendations.map((rec, idx) => (
-                    <div key={idx} className="p-4 rounded-xl border border-slate-800 bg-slate-950/60 relative overflow-hidden flex flex-col justify-between">
+                    <div key={idx} className="p-4 rounded-xl border border-[#E8EAF2] bg-[#F8F9FC] relative overflow-hidden flex flex-col justify-between">
                       <div className="space-y-2">
                         <div className="flex justify-between items-start gap-4">
-                          <span className="font-extrabold text-[11px] text-slate-200">{rec.title}</span>
+                          <span className="font-extrabold text-[11px] text-[#171A2B]">{rec.title}</span>
                           {getPriorityBadge(rec.priority)}
                         </div>
-                        <p className="text-slate-650 dark:text-slate-350 text-xxs font-semibold leading-relaxed">{rec.description}</p>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-450 italic pt-1.5 border-t border-slate-100 dark:border-slate-900">
+                        <p className="text-[#4B5565] text-xxs font-semibold leading-relaxed">{rec.description}</p>
+                        <p className="text-[10px] text-[#687087] italic pt-1.5 border-t border-[#E8EAF2]">
                           <strong>Reason:</strong> {rec.reason}
                         </p>
                       </div>
-                      <div className="mt-3 text-[10px] text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
-                        <Target className="h-3.5 w-3.5 text-purple-500 shrink-0" />
+                      <div className="mt-3 text-[10px] text-[#6D4AFF] flex items-center gap-1.5">
+                        <Target className="h-3.5 w-3.5 text-[#6D4AFF] shrink-0" />
                         <span><strong>Action Plan:</strong> {rec.suggestedAction}</span>
                       </div>
                     </div>
@@ -982,19 +976,18 @@ const Reports: React.FC = () => {
               </div>
             </div>
 
-            {/* Sticky Action buttons */}
-            <div className="sticky bottom-0 bg-[#090d16] pt-4 pb-2 mt-6 border-t border-slate-800 flex justify-end gap-2 z-10">
+            <div className="sticky bottom-0 bg-white pt-4 pb-2 mt-6 border-t border-[#E8EAF2] flex justify-end gap-2 z-10">
               <button
                 type="button"
                 onClick={() => downloadExecReport(selectedReport._id, 'pdf')}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md transition-colors"
+                className="px-4 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs transition-all cursor-pointer"
               >
                 Download PDF
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedReport(null)}
-                className="px-4 py-2 rounded-xl border border-slate-800 bg-slate-950 text-slate-350 hover:bg-slate-200 transition-colors font-bold text-xs"
+                className="px-4 py-2 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] hover:bg-[#F8F9FC] transition-colors font-bold text-xs cursor-pointer"
               >
                 Close Report
               </button>
@@ -1008,57 +1001,56 @@ const Reports: React.FC = () => {
         isOpen={showManualModal}
         onClose={() => setShowManualModal(false)}
         title="Upload PDF Report File"
-        icon={<Upload className="h-4.5 w-4.5 text-indigo-500" />}
+        icon={<Upload className="h-4.5 w-4.5 text-[#6D4AFF]" />}
         maxWidthClass="max-w-md"
       >
-        <div className="p-6 text-slate-100 text-xs font-semibold select-none">
+        <div className="p-6 text-[#171A2B] text-xs font-semibold select-none">
           <form onSubmit={handleCreateManualReport} className="space-y-4">
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Report Name</label>
+              <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-1.5">Report Name</label>
               <input
                 type="text"
                 value={manualName}
                 onChange={(e) => setManualName(e.target.value)}
                 placeholder="e.g. Acme Q3 Brand Report"
                 required
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-200 outline-none focus:border-indigo-500"
+                className="w-full px-4 py-2.5 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] outline-none focus:border-[#6D4AFF]"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Executive Summary Overview</label>
+              <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-1.5">Executive Summary Overview</label>
               <textarea
                 value={manualSummary}
                 onChange={(e) => setManualSummary(e.target.value)}
                 placeholder="Provide a high-level executive summary of this report..."
                 rows={3}
-                className="w-full px-4 py-3 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-200 outline-none focus:border-indigo-500"
+                className="w-full px-4 py-3 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] outline-none focus:border-[#6D4AFF]"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">Select Document File (PDF)</label>
+              <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-2">Select Document File (PDF)</label>
               <input
                 type="file"
                 accept="application/pdf"
                 onChange={(e) => e.target.files && setManualFile(e.target.files[0])}
-                className="w-full text-slate-500 text-xs cursor-pointer file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-500/10 file:text-indigo-600 dark:file:text-indigo-400 hover:file:bg-indigo-500/20"
+                className="w-full text-[#687087] text-xs cursor-pointer file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#F1EDFF] file:text-[#6D4AFF] hover:file:bg-[#E7E0FF]"
               />
             </div>
 
-            {/* Sticky Action buttons */}
-            <div className="sticky bottom-0 bg-[#090d16] pt-4 pb-2 mt-4 border-t border-slate-800 flex justify-end gap-3 z-10">
+            <div className="sticky bottom-0 bg-white pt-4 pb-2 mt-4 border-t border-[#E8EAF2] flex justify-end gap-3 z-10">
               <button
                 type="button"
                 onClick={() => setShowManualModal(false)}
-                className="px-4 py-2 rounded-xl border border-slate-800 bg-slate-950 text-slate-350 hover:bg-slate-200 transition-colors font-bold text-xs"
+                className="px-4 py-2 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] hover:bg-[#F8F9FC] transition-colors font-bold text-xs cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submittingManual}
-                className="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs shadow-md disabled:opacity-50 transition-all"
+                className="px-5 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs disabled:opacity-50 transition-all cursor-pointer"
               >
                 {submittingManual ? 'Uploading File...' : 'Upload Document'}
               </button>

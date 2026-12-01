@@ -5,6 +5,7 @@ import morgan from 'morgan';
 import logger from './config/logger.js';
 import errorHandler from './middleware/errorHandler.js';
 import limiter from './middleware/rateLimiter.js';
+import { requireDatabase } from './middleware/checkDbConnection.js';
 import { setupSwagger } from './config/swagger.js';
 import { healthCheck } from './database/index.js';
 
@@ -27,6 +28,7 @@ import assistantRoutes from './routes/assistantRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
 import newsRoutes from './routes/newsRoutes.js';
 import contactRoutes from './routes/contactRoutes.js';
+import publicRoutes from './routes/publicRoutes.js';
 
 const app = express();
 
@@ -68,6 +70,15 @@ app.use('/api', limiter);
 
 import responseRoutes from './routes/responseRoutes.js';
 
+// Database Connectivity Guard: Prevents DB-dependent routes from running when disconnected
+app.use('/api', (req, res, next) => {
+  // Allow non-database routes to proceed
+  if (req.path === '/contact' || req.path.startsWith('/docs')) {
+    return next();
+  }
+  return requireDatabase(req, res, next);
+});
+
 // Mount API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/brands', brandRoutes);
@@ -88,6 +99,7 @@ app.use('/api/assistant', assistantRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/news', newsRoutes);
 app.use('/api/contact', contactRoutes);
+app.use('/api/public', publicRoutes);
 
 // Setup Swagger Documentation
 setupSwagger(app);

@@ -18,10 +18,7 @@ export const getBrandInsights = async (req, res, next) => {
 
   try {
     // Verify brand ownership scope
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }

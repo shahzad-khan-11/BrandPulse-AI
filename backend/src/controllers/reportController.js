@@ -1,6 +1,8 @@
 import ReportRepository from '../repositories/ReportRepository.js';
 import BrandRepository from '../repositories/BrandRepository.js';
 import { sendReportGeneratedEmail } from '../services/emailService.js';
+import { buildTenantScope } from '../utils/tenantScope.js';
+import logger from '../config/logger.js';
 
 // @desc    Get all brand reports
 // @route   GET /api/reports/brand/:brandId
@@ -8,6 +10,10 @@ import { sendReportGeneratedEmail } from '../services/emailService.js';
 export const getReports = async (req, res, next) => {
   const { brandId } = req.params;
   try {
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
+    if (!brand) {
+      return res.status(404).json({ success: false, message: 'Brand not found' });
+    }
     const reports = await ReportRepository.find({ brand: brandId });
     res.json({ success: true, data: reports });
   } catch (error) {
@@ -24,10 +30,7 @@ export const createReport = async (req, res, next) => {
 
   try {
     // Verify brand ownership scope
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
@@ -40,7 +43,7 @@ export const createReport = async (req, res, next) => {
     const report = await ReportRepository.create({
       name,
       brand: brandId,
-      organization: req.user.organization,
+      organization: req.user.organization || null,
       summary,
       fileUrl,
       status: 'completed',
@@ -65,10 +68,9 @@ export const createReport = async (req, res, next) => {
 // @access  Private
 export const deleteReport = async (req, res, next) => {
   try {
-    const report = await ReportRepository.findOne({
-      _id: req.params.id,
-      organization: req.user.organization,
-    });
+    const report = await ReportRepository.findOne(
+      buildTenantScope(req.user, { _id: req.params.id })
+    );
 
     if (!report) {
       return res.status(404).json({ success: false, message: 'Report not found' });

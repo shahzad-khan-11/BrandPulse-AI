@@ -9,6 +9,22 @@ const connectionState = {
   3: 'disconnecting',
 };
 
+// Sanitizes MongoDB URI to prevent leaking user credentials in logs
+export const sanitizeMongoUri = (uri) => {
+  if (!uri) return 'none';
+  try {
+    const parsed = new URL(uri);
+    if (parsed.password) parsed.password = '***';
+    if (parsed.username) parsed.username = '***';
+    return parsed.toString();
+  } catch {
+    return uri.replace(/:([^:@]+)@/, ':***@');
+  }
+};
+
+let listenersAttached = false;
+let reconnectTimer = null;
+
 /**
  * Database Connection Manager
  */
@@ -16,33 +32,60 @@ export const connect = async () => {
   const uri = process.env.MONGODB_URI;
   if (!uri) {
     logger.error('MONGODB_URI environment variable is missing.');
-    process.exit(1);
+    return;
   }
 
   // Set mongoose options
   mongoose.set('strictQuery', true);
 
-  // Monitor connection events
-  mongoose.connection.on('connected', () => {
-    logger.info('Mongoose connection successfully established.');
-  });
+  if (!listenersAttached) {
+    listenersAttached = true;
 
-  mongoose.connection.on('error', (err) => {
-    logger.error(`Mongoose connection error: ${err.message}`);
-  });
+    // Monitor connection events
+    mongoose.connection.on('connected', () => {
+      logger.info(`Mongoose connection successfully established (${sanitizeMongoUri(uri)}).`);
+      if (reconnectTimer) {
+        clearInterval(reconnectTimer);
+        reconnectTimer = null;
+      }
+    });
 
-  mongoose.connection.on('disconnected', () => {
-    logger.warn('Mongoose connection disconnected. Attempting reconnect...');
-  });
+    mongoose.connection.on('error', (err) => {
+      logger.error(`Mongoose connection error: ${err.message}`);
+    });
+
+    mongoose.connection.on('disconnected', () => {
+      logger.warn('Mongoose connection disconnected. Attempting reconnect...');
+    });
+  }
+
   try {
     await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 5000,
-      bufferCommands: false, // Fail fast on queries when DB is disconnected instead of buffering 10s
+      serverSelectionTimeoutMS: 10000,
+      bufferCommands: false, // Fail fast on queries when DB is disconnected instead of buffering
       autoIndex: true, // Auto-build indexes in development/test
     });
   } catch (error) {
     logger.error(`Initial MongoDB connection failed: ${error.message}`);
-    logger.warn('Running backend server in local fallback/offline mode.');
+    logger.warn('Running backend server without database. Database-dependent endpoints will return HTTP 503.');
+
+    // Schedule background reconnection attempts without spamming logs
+    if (!reconnectTimer) {
+      reconnectTimer = setInterval(async () => {
+        if (mongoose.connection.readyState === 0) {
+          try {
+            await mongoose.connect(process.env.MONGODB_URI || uri, {
+              serverSelectionTimeoutMS: 10000,
+              bufferCommands: false,
+              autoIndex: true,
+            });
+          } catch {
+            // Silently keep retry timer active
+          }
+        }
+      }, 15000);
+      reconnectTimer.unref();
+    }
   }
 };
 /**

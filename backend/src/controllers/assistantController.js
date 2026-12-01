@@ -4,6 +4,7 @@ import ReportRepository from '../repositories/ReportRepository.js';
 import AIInsight from '../models/AIInsight.js';
 import { pushNotification } from '../services/notificationService.js';
 import { generateAssistantResponse } from '../services/geminiService.js';
+import { buildTenantScope } from '../utils/tenantScope.js';
 import logger from '../config/logger.js';
 
 const getLocalAssistantResponse = (message, userName = 'there') => {
@@ -66,27 +67,23 @@ export const handleAssistantQuery = async (req, res, _next) => {
       return res.status(401).json({ success: false, message: 'Authentication required. User context missing.' });
     }
 
-    const orgId = req.user.organization;
-    if (!orgId) {
-      logger.error(`[Assistant Controller] Organization not identified for User ID: ${req.user._id}`);
-      return res.status(400).json({ success: false, message: 'User organization context missing.' });
-    }
-    logger.info(`[Assistant Controller] Authenticated User: ${req.user.email}, OrgId: ${orgId}`);
+    const orgId = req.user.organization || null;
+    logger.info(`[Assistant Controller] Authenticated User: ${req.user.email}, OrgId: ${orgId || 'personal'}`);
 
     // 2. Identify and load Active Brand
     let brand = null;
     let totalBrands = 0;
     try {
-      totalBrands = await BrandRepository.model.countDocuments({ organization: orgId });
+      totalBrands = await BrandRepository.model.countDocuments(buildTenantScope(req.user));
       
       if (totalBrands > 0) {
         if (brandId && brandId !== 'undefined' && brandId !== 'null' && brandId !== '') {
-          brand = await BrandRepository.findOne({ _id: brandId, organization: orgId });
+          brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
           logger.info(`[Assistant Controller] Brand lookup by brandId: ${brandId}. Found: ${!!brand}`);
         }
         if (!brand) {
-          brand = await BrandRepository.findOne({ organization: orgId });
-          logger.info(`[Assistant Controller] Brand lookup fallback (first brand for organization). Found: ${!!brand}`);
+          brand = await BrandRepository.findOneForUser(req.user);
+          logger.info(`[Assistant Controller] Brand lookup fallback (first brand for user scope). Found: ${!!brand}`);
         }
       }
     } catch (brandErr) {
@@ -283,7 +280,7 @@ Rules & Instructions:
       // Trigger notification for AI assistant processing completed
       await pushNotification({
         userId: req.user._id,
-        organizationId: req.user.organization,
+        organizationId: req.user.organization || null,
         brandId: brand._id,
         title: 'Workspace AI Assistant Finished Processing',
         message: `Processed inquiry: "${message.substring(0, 40)}..."`,

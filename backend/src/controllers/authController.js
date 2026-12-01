@@ -42,12 +42,21 @@ export const registerUser = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'User already exists' });
     }
 
-    // 1. Resolve organization (or create standard organization)
-    const orgSlug = (orgName || `${name}'s Org`).toLowerCase().replace(/[^a-z0-9]/g, '-');
-    const organization = await OrganizationRepository.create({
-      name: orgName || `${name}'s Org`,
-      slug: `${orgSlug}-${Math.floor(Math.random() * 1000)}`,
-    });
+    // 1. Create organization only when an organization name is explicitly provided
+    const trimmedOrgName = typeof orgName === 'string' ? orgName.trim() : '';
+    let organization = null;
+
+    if (trimmedOrgName) {
+      const baseSlug =
+        trimmedOrgName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'org';
+      organization = await OrganizationRepository.create({
+        name: trimmedOrgName,
+        slug: `${baseSlug}-${Math.floor(Math.random() * 10000)}`,
+      });
+    }
 
     // 2. Fetch default role (user role)
     let roleRef = null;
@@ -59,14 +68,14 @@ export const registerUser = async (req, res, next) => {
     // 3. Generate verification token
     const verificationToken = crypto.randomBytes(30).toString('hex');
 
-    // 4. Create user
+    // 4. Create user (with optional organization)
     const user = await UserRepository.create({
       name,
       email,
       password,
       role: 'user',
       roleRef,
-      organization: organization._id,
+      ...(organization ? { organization: organization._id } : {}),
       verificationToken,
       isVerified: false,
     });
@@ -97,6 +106,15 @@ export const registerUser = async (req, res, next) => {
         email: user.email,
         role: user.role,
         isVerified: user.isVerified,
+        ...(organization
+          ? {
+              organization: {
+                _id: organization._id,
+                name: organization.name,
+                slug: organization.slug,
+              },
+            }
+          : {}),
       },
     });
   } catch (error) {

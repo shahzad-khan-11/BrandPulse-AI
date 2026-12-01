@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Bot, 
-  Send, 
-  X, 
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import {
+  Bot,
+  Send,
+  X,
   Plus,
   Sparkles,
   BarChart3,
@@ -13,16 +13,24 @@ import {
   Megaphone,
   Lightbulb,
   FileText,
-  TrendingDown
+  TrendingDown,
+  AlertCircle,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import Markdown from './Markdown';
+import { EASE_OUT_EXPO } from '../lib/motion';
 
 interface Message {
   role: 'user' | 'model';
   text: string;
+  isError?: boolean;
   actions?: Array<{ label: string; action: string; filter?: string }>;
+}
+
+interface MentionSummary {
+  priority?: string;
+  sentiment?: string;
 }
 
 interface AIAssistantProps {
@@ -31,42 +39,74 @@ interface AIAssistantProps {
   onClose: () => void;
 }
 
-// Widget at the bottom of the left sidebar
+/**
+ * Floating bottom-right AI Copilot trigger button styled for the light SaaS system.
+ */
+export const AIAssistantFab: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
+  const shouldReduceMotion = useReducedMotion();
+
+  return (
+    <motion.button
+      type="button"
+      onClick={onOpen}
+      whileHover={shouldReduceMotion ? undefined : { scale: 1.04, y: -2 }}
+      whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
+      aria-label="Open AI Copilot"
+      title="Open BrandPulse AI Copilot"
+      className="fixed bottom-6 right-6 z-40 h-12 px-4 py-2.5 rounded-2xl bg-[#6D4AFF] hover:bg-[#5B38F0] text-white shadow-[0_8px_24px_-4px_rgba(109,74,255,0.42)] flex items-center gap-2.5 cursor-pointer select-none transition-colors"
+    >
+      <span className="h-7 w-7 rounded-xl bg-white/15 flex items-center justify-center">
+        <Bot className="h-4 w-4 text-white" />
+      </span>
+      <span className="text-xs font-bold tracking-tight hidden sm:inline">AI Copilot</span>
+      <span className="h-2 w-2 rounded-full bg-[#16A36A] ring-2 ring-white/40 animate-pulse" />
+    </motion.button>
+  );
+};
+
+/**
+ * Compact AI Copilot card anchored inside the expanded desktop sidebar.
+ */
 export const AIAssistantWidget: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
   return (
-    <div className="p-3.5 m-3 rounded-2xl bg-gradient-to-br from-indigo-950/40 via-purple-950/10 to-slate-900 border border-indigo-900/35 relative overflow-hidden group shadow-md select-none">
-      {/* Corner ambient glow */}
-      <div className="absolute -top-6 -right-6 h-12 w-12 rounded-full bg-indigo-500/10 blur-xl group-hover:bg-indigo-500/20 transition-colors" />
-      
-      <div className="flex items-center gap-2.5 mb-2 relative z-10">
-        <div className="h-7 w-7 rounded-lg bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 text-indigo-400">
-          <Bot className="h-4.5 w-4.5 animate-pulse" />
+    <div className="p-3.5 m-3 rounded-2xl bg-[#F1EDFF]/70 border border-[#DCD2FF] relative overflow-hidden select-none">
+      <div className="flex items-center gap-2.5 mb-2">
+        <div className="h-8 w-8 rounded-xl bg-[#FFFFFF] flex items-center justify-center border border-[#DCD2FF] text-[#6D4AFF] shadow-xs">
+          <Bot className="h-4 w-4" />
         </div>
         <div>
-          <h4 className="text-[10px] font-black uppercase tracking-wider text-slate-205">AI Assistant</h4>
-          <p className="text-[8px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">BrandPulse Intelligence</p>
+          <h4 className="text-2xs font-bold uppercase tracking-wider text-[#171A2B]">
+            AI Copilot
+          </h4>
+          <p className="text-[10px] font-semibold text-[#6D4AFF] uppercase tracking-wider mt-0.5">
+            Brand Intelligence
+          </p>
         </div>
       </div>
-      
-      <p className="text-[10px] text-slate-400 leading-relaxed mb-3">
-        Need help with your workspace? Ask me to analyze threats, sentiment or summarize reviews.
+
+      <p className="text-2xs text-[#687087] leading-relaxed mb-3">
+        Analyze reputation threats, sentiment shifts, or summarize customer reviews.
       </p>
-      
+
       <button
+        type="button"
         onClick={onOpen}
-        className="w-full py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10px] uppercase tracking-wider shadow-md hover:shadow-indigo-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+        className="w-full py-2 px-3 rounded-xl bg-[#6D4AFF] hover:bg-[#5B38F0] text-white font-semibold text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
       >
-        <Sparkles className="h-3 w-3" />
-        Open AI Assistant
+        <Sparkles className="h-3.5 w-3.5" />
+        Ask AI Copilot
       </button>
     </div>
   );
 };
 
-// Resizable right sliding chat panel
+/**
+ * Resizable right sliding AI Copilot drawer backed by /assistant/chat.
+ */
 export const AIAssistantPanel: React.FC<AIAssistantProps> = ({ brandId, isOpen, onClose }) => {
   const { user } = useAuth();
-  
+  const shouldReduceMotion = useReducedMotion();
+
   const getGreeting = () => {
     const hr = new Date().getHours();
     if (hr >= 5 && hr < 12) return 'Morning';
@@ -76,49 +116,45 @@ export const AIAssistantPanel: React.FC<AIAssistantProps> = ({ brandId, isOpen, 
   };
 
   const getGreetingMessage = () => {
-    const firstName = user?.name ? user.name.split(' ')[0] : 'Guest';
-    return `Good ${getGreeting()}, ${firstName} 👋\n\nWelcome back.\n\nI'm monitoring your selected brand in real time.\n\nI can help you with:\n\n• Brand reputation\n\n• Latest news\n\n• Risk analysis\n\n• Executive reports\n\n• Market trends\n\n• Competitor monitoring\n\n• Recommendations\n\nAsk me anything about your brand.`;
+    const firstName = user?.name ? user.name.split(' ')[0] : 'Partner';
+    return `Good ${getGreeting()}, ${firstName}\n\nI'm connected to your selected brand workspace.\n\nI can help you with:\n\n• Brand reputation health\n\n• Latest news & mentions\n\n• Risk & crisis analysis\n\n• Executive report summaries\n\n• Market trends & recommendations\n\nAsk anything about your brand.`;
   };
 
   const [messages, setMessages] = useState<Message[]>([]);
-  
-  // Reset chat history when selected brand switches
-  useEffect(() => {
-    if (user) {
-      setMessages([
-        {
-          role: 'model',
-          text: getGreetingMessage()
-        }
-      ]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brandId, user]);
-
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [width, setWidth] = useState(420);
+  const [contextLoading, setContextLoading] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [width, setWidth] = useState(440);
   const [isResizing, setIsResizing] = useState(false);
-  
+
   const [hasReports, setHasReports] = useState(false);
   const [hasHighRisk, setHasHighRisk] = useState(false);
   const [hasNegativeSentiment, setHasNegativeSentiment] = useState(false);
   const [hasNewMentions, setHasNewMentions] = useState(false);
 
-  // Fetch contextual metrics for suggestions
+  useEffect(() => {
+    if (user) {
+      setErrorBanner(null);
+      setMessages([{ role: 'model', text: getGreetingMessage() }]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brandId, user]);
+
   useEffect(() => {
     if (!brandId || !isOpen) return;
-    
+
     const fetchContextStats = async () => {
+      setContextLoading(true);
       try {
         const mentionsRes = await api.get(`/mentions/brand/${brandId}?limit=30`);
         if (mentionsRes.data.success) {
-          const list = mentionsRes.data.data || [];
+          const list: MentionSummary[] = mentionsRes.data.data || [];
           setHasNewMentions(list.length > 0);
-          setHasHighRisk(list.some((m: any) => m.priority === 'critical' || m.priority === 'high'));
+          setHasHighRisk(list.some((m) => m.priority === 'critical' || m.priority === 'high'));
           setHasNegativeSentiment(
-            list.filter((m: any) => m.sentiment === 'negative').length > 
-            list.filter((m: any) => m.sentiment === 'positive').length
+            list.filter((m) => m.sentiment === 'negative').length >
+              list.filter((m) => m.sentiment === 'positive').length
           );
         }
 
@@ -128,136 +164,163 @@ export const AIAssistantPanel: React.FC<AIAssistantProps> = ({ brandId, isOpen, 
         }
       } catch (err) {
         console.error('Failed to load stats for assistant suggestions:', err);
+      } finally {
+        setContextLoading(false);
       }
     };
 
     fetchContextStats();
   }, [brandId, isOpen]);
 
-  const handleSuggestionClick = async (promptText: string) => {
+  const sendMessage = async (promptText: string) => {
     if (loading || !promptText.trim()) return;
-    
-    setMessages(prev => [...prev, { role: 'user', text: promptText }]);
+
+    const cleanPrompt = promptText.trim();
+    setErrorBanner(null);
+    setMessages((prev) => [...prev, { role: 'user', text: cleanPrompt }]);
     setLoading(true);
-    
+
     try {
-      const conversationHistory = messages.map(m => ({
-        role: m.role,
-        text: m.text
-      }));
-      
+      const conversationHistory = messages
+        .filter((m) => !m.isError)
+        .map((m) => ({
+          role: m.role,
+          text: m.text,
+        }));
+
       const res = await api.post('/assistant/chat', {
         brandId,
-        message: promptText,
-        history: conversationHistory
+        message: cleanPrompt,
+        history: conversationHistory,
       });
-      
+
       if (res.data && res.data.success) {
         window.dispatchEvent(new CustomEvent('refetch-notifications'));
-        setMessages(prev => [
+        setMessages((prev) => [
           ...prev,
           {
             role: 'model',
             text: res.data.response,
             actions: res.data.actions || [],
-          }
+          },
         ]);
       } else {
-        throw new Error('API returned unsuccessful response');
+        throw new Error('AI Assistant returned an unsuccessful response.');
       }
-    } catch (err: any) {
-      console.error('Failed to send suggestion to AI Assistant:', err);
-      const errMsg = err.response?.data?.message || err.message || 'Unknown database query or connection error';
-      setMessages(prev => [
+    } catch (err: unknown) {
+      console.error('Failed to send message to AI Assistant:', err);
+      const axiosLike = err as { response?: { data?: { message?: string } }; message?: string };
+      const errMsg =
+        axiosLike.response?.data?.message ||
+        axiosLike.message ||
+        'Unable to connect to the AI Assistant service.';
+      setErrorBanner(errMsg);
+      setMessages((prev) => [
         ...prev,
-        { 
-          role: 'model', 
-          text: `I apologize, but I encountered an error: **${errMsg}**.\n\nPlease verify your workspace contains active brand details, or ensure that your \`GEMINI_API_KEY\` environment variable is configured.` 
-        }
+        {
+          role: 'model',
+          isError: true,
+          text: `Unable to complete that request: **${errMsg}**. Please verify that a brand is selected and the backend AI service is configured.`,
+        },
       ]);
     } finally {
       setLoading(false);
     }
   };
 
-  const getSuggestions = () => {
-    return [
-      {
-        id: 'brand_health',
-        icon: <BarChart3 className="h-3.5 w-3.5 text-indigo-400 shrink-0" />,
-        title: 'Analyze Brand Health',
-        desc: 'Review overall brand performance and sentiment.',
-        prompt: 'Analyze overall brand health.'
-      },
-      {
-        id: 'trending',
-        icon: <Sparkles className="h-3.5 w-3.5 text-purple-400 shrink-0" />,
-        title: 'Trending Topics',
-        desc: 'Find trending discussions affecting the brand.',
-        prompt: 'Identify emerging issues.'
-      },
-      {
-        id: 'risks',
-        icon: <AlertTriangle className={`h-3.5 w-3.5 shrink-0 ${hasHighRisk ? 'text-rose-500 animate-pulse' : 'text-slate-400'}`} />,
-        title: hasHighRisk ? 'Analyze Crisis' : 'Reputation Risks',
-        desc: hasHighRisk ? 'Review critical threats in mentions.' : 'Identify potential reputation threats.',
-        prompt: hasHighRisk ? 'What are the biggest reputation risks and critical issues right now?' : 'What are the biggest reputation risks?'
-      },
-      {
-        id: 'sentiment',
-        icon: hasNegativeSentiment ? (
-          <TrendingDown className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-        ) : (
-          <Smile className="h-3.5 w-3.5 text-emerald-450 shrink-0" />
-        ),
-        title: hasNegativeSentiment ? 'Negative Sentiment' : 'Sentiment Summary',
-        desc: hasNegativeSentiment ? 'Detail why negative reviews increased.' : 'Generate a complete sentiment overview.',
-        prompt: hasNegativeSentiment 
-          ? 'Show negative sentiment trends and summarize customer complaints.' 
-          : 'Show positive sentiment highlights and overall sentiment summary.'
-      },
-      {
-        id: 'regional',
-        icon: <Globe className="h-3.5 w-3.5 text-teal-400 shrink-0" />,
-        title: 'Regional Insights',
-        desc: 'Analyze mentions by city and language.',
-        prompt: 'Show regional performance and compare brand sentiment across cities.'
-      },
-      {
-        id: 'latest',
-        icon: <Megaphone className="h-3.5 w-3.5 text-pink-400 shrink-0" />,
-        title: hasNewMentions ? 'New Mentions' : 'Latest Mentions',
-        desc: hasNewMentions ? 'Review newly parsed comments.' : 'Summarize the latest monitored mentions.',
-        prompt: hasNewMentions ? 'Summarize today\'s latest mentions and list active feedback.' : 'Summarize today\'s latest mentions.'
-      },
-      {
-        id: 'recommendations',
-        icon: <Lightbulb className="h-3.5 w-3.5 text-yellow-400 shrink-0" />,
-        title: 'AI Action Plan',
-        desc: 'Suggest actions to improve brand reputation.',
-        prompt: 'Recommend actions to improve brand reputation and management focus.'
-      },
-      {
-        id: 'report',
-        icon: <FileText className="h-3.5 w-3.5 text-blue-400 shrink-0" />,
-        title: hasReports ? 'Summarize Report' : 'Executive Report',
-        desc: hasReports ? 'Synthesize generated PDF summary.' : 'Create an executive-level summary.',
-        prompt: hasReports 
-          ? 'Summarize the generated executive report and list main takeaways.' 
-          : 'Generate an executive report and strategic action plan.'
-      }
-    ];
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!input.trim() || loading) return;
+    const text = input.trim();
+    setInput('');
+    await sendMessage(text);
   };
 
+  const getSuggestions = () => [
+    {
+      id: 'brand_health',
+      icon: <BarChart3 className="h-3.5 w-3.5 text-[#4785F5] shrink-0" />,
+      title: 'Analyze Brand Health',
+      desc: 'Review overall brand performance and sentiment.',
+      prompt: 'Analyze overall brand health.',
+    },
+    {
+      id: 'trending',
+      icon: <Sparkles className="h-3.5 w-3.5 text-[#6D4AFF] shrink-0" />,
+      title: 'Trending Topics',
+      desc: 'Find emerging discussions affecting the brand.',
+      prompt: 'Identify emerging issues.',
+    },
+    {
+      id: 'risks',
+      icon: (
+        <AlertTriangle
+          className={`h-3.5 w-3.5 shrink-0 ${
+            hasHighRisk ? 'text-[#EF476F] animate-pulse' : 'text-[#687087]'
+          }`}
+        />
+      ),
+      title: hasHighRisk ? 'Analyze Crisis' : 'Reputation Risks',
+      desc: hasHighRisk ? 'Review critical threats in mentions.' : 'Identify potential reputation threats.',
+      prompt: hasHighRisk
+        ? 'What are the biggest reputation risks and critical issues right now?'
+        : 'What are the biggest reputation risks?',
+    },
+    {
+      id: 'sentiment',
+      icon: hasNegativeSentiment ? (
+        <TrendingDown className="h-3.5 w-3.5 text-[#F4A62A] shrink-0" />
+      ) : (
+        <Smile className="h-3.5 w-3.5 text-[#16A36A] shrink-0" />
+      ),
+      title: hasNegativeSentiment ? 'Negative Sentiment' : 'Sentiment Summary',
+      desc: hasNegativeSentiment
+        ? 'Detail why negative reviews increased.'
+        : 'Generate a complete sentiment overview.',
+      prompt: hasNegativeSentiment
+        ? 'Show negative sentiment trends and summarize customer complaints.'
+        : 'Show positive sentiment highlights and overall sentiment summary.',
+    },
+    {
+      id: 'regional',
+      icon: <Globe className="h-3.5 w-3.5 text-[#4785F5] shrink-0" />,
+      title: 'Regional Insights',
+      desc: 'Analyze mentions by city and language.',
+      prompt: 'Show regional performance and compare brand sentiment across cities.',
+    },
+    {
+      id: 'latest',
+      icon: <Megaphone className="h-3.5 w-3.5 text-[#6D4AFF] shrink-0" />,
+      title: hasNewMentions ? 'New Mentions' : 'Latest Mentions',
+      desc: hasNewMentions ? 'Review newly parsed comments.' : 'Summarize the latest monitored mentions.',
+      prompt: hasNewMentions
+        ? "Summarize today's latest mentions and list active feedback."
+        : "Summarize today's latest mentions.",
+    },
+    {
+      id: 'recommendations',
+      icon: <Lightbulb className="h-3.5 w-3.5 text-[#F4A62A] shrink-0" />,
+      title: 'AI Action Plan',
+      desc: 'Suggest actions to improve brand reputation.',
+      prompt: 'Recommend actions to improve brand reputation and management focus.',
+    },
+    {
+      id: 'report',
+      icon: <FileText className="h-3.5 w-3.5 text-[#4785F5] shrink-0" />,
+      title: hasReports ? 'Summarize Report' : 'Executive Report',
+      desc: hasReports ? 'Synthesize generated PDF summary.' : 'Create an executive-level summary.',
+      prompt: hasReports
+        ? 'Summarize the generated executive report and list main takeaways.'
+        : 'Generate an executive report and strategic action plan.',
+    },
+  ];
+
   const chatEndRef = useRef<HTMLDivElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll to bottom of conversation
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, loading]);
+    chatEndRef.current?.scrollIntoView({ behavior: shouldReduceMotion ? 'auto' : 'smooth' });
+  }, [messages, loading, shouldReduceMotion]);
 
-  // Resizing mouse listeners
   const startResizing = (e: React.MouseEvent) => {
     e.preventDefault();
     setIsResizing(true);
@@ -267,14 +330,12 @@ export const AIAssistantPanel: React.FC<AIAssistantProps> = ({ brandId, isOpen, 
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizing) return;
       const newWidth = window.innerWidth - e.clientX;
-      if (newWidth > 320 && newWidth < 800) {
+      if (newWidth > 340 && newWidth < 760) {
         setWidth(newWidth);
       }
     };
 
-    const handleMouseUp = () => {
-      setIsResizing(false);
-    };
+    const handleMouseUp = () => setIsResizing(false);
 
     if (isResizing) {
       window.addEventListener('mousemove', handleMouseMove);
@@ -287,241 +348,202 @@ export const AIAssistantPanel: React.FC<AIAssistantProps> = ({ brandId, isOpen, 
     };
   }, [isResizing]);
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || loading) return;
-
-    const userMessage = input.trim();
-    setInput('');
-    setMessages(prev => [...prev, { role: 'user', text: userMessage }]);
-    setLoading(true);
-
-    try {
-      // Map history format: [{ role: 'user'|'model', text: string }]
-      const conversationHistory = messages.map(m => ({
-        role: m.role,
-        text: m.text
-      }));
-
-      const res = await api.post('/assistant/chat', {
-        brandId,
-        message: userMessage,
-        history: conversationHistory
-      });
-
-      if (res.data && res.data.success) {
-        window.dispatchEvent(new CustomEvent('refetch-notifications'));
-        setMessages(prev => [...prev, { role: 'model', text: res.data.response }]);
-      } else {
-        throw new Error('API returned unsuccessful response');
-      }
-    } catch (err: any) {
-      console.error('Failed to send message to AI Assistant:', err);
-      const errMsg = err.response?.data?.message || err.message || 'Unknown database query or connection error';
-      setMessages(prev => [
-        ...prev,
-        { 
-          role: 'model', 
-          text: `I apologize, but I encountered an error: **${errMsg}**.\n\nPlease verify your workspace contains active brand details, or ensure that your \`GEMINI_API_KEY\` environment variable is configured.` 
-        }
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const showSuggestions = messages.filter(m => m.role === 'user').length === 0;
+  const showSuggestions = messages.filter((m) => m.role === 'user').length === 0;
 
   return (
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop overlay */}
-          <div 
-            className="fixed inset-0 z-[9998] theme-modal-overlay backdrop-blur-sm cursor-pointer" 
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[9998] bg-[#171A2B]/35 backdrop-blur-xs cursor-pointer"
             onClick={onClose}
           />
-          
-          {/* Main sliding chat panel */}
+
           <motion.div
-            ref={panelRef}
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'tween', ease: 'easeInOut', duration: 0.35 }}
-            className="fixed top-0 right-0 h-full z-[9999] theme-surface border-l shadow-2xl flex flex-col relative select-none" style={{ width: `${width}px`, borderColor: 'var(--color-border)' }}
+            initial={shouldReduceMotion ? undefined : { x: '100%' }}
+            animate={shouldReduceMotion ? undefined : { x: 0 }}
+            exit={shouldReduceMotion ? undefined : { x: '100%' }}
+            transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
+            className="fixed top-0 right-0 h-full z-[9999] bg-[#FFFFFF] border-l border-[#E8EAF2] shadow-2xl flex flex-col select-none"
+            style={{ width: `${width}px`, maxWidth: '100vw' }}
           >
-            {/* Resizing handle on the left edge */}
+            {/* Resizing handle */}
             <div
               onMouseDown={startResizing}
-              className="absolute left-0 top-0 w-1.5 h-full cursor-ew-resize hover:bg-indigo-500/25 transition-colors z-50 flex items-center justify-center group"
+              className="hidden sm:flex absolute left-0 top-0 w-1.5 h-full cursor-ew-resize hover:bg-[#6D4AFF]/15 transition-colors z-50 items-center justify-center group"
             >
-              <div className="w-[1px] h-12 bg-slate-800 group-hover:bg-indigo-400 group-hover:h-20 transition-all" />
+              <div className="w-[1px] h-14 bg-[#E8EAF2] group-hover:bg-[#6D4AFF] group-hover:h-24 transition-all" />
             </div>
 
-            {/* Topbar header */}
-            <div className="px-5 h-16 border-b flex items-center justify-between bg-slate-50/80 dark:bg-slate-900/10 relative overflow-hidden shrink-0" style={{ borderColor: 'var(--color-border)' }}>
-              <div className="absolute top-0 right-0 w-32 h-16 bg-indigo-500/5 rounded-full blur-xl pointer-events-none" />
-              
-              <div className="flex items-center gap-2.5 relative z-10">
-                <div className="h-8 w-8 rounded-xl bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 text-indigo-400">
-                  <Bot className="h-4.5 w-4.5 animate-pulse" />
+            {/* Header */}
+            <div className="px-5 h-16 border-b border-[#E8EAF2] bg-[#FFFFFF] flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-[#F1EDFF] flex items-center justify-center border border-[#DCD2FF] text-[#6D4AFF]">
+                  <Bot className="h-4.5 w-4.5" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-205">Workspace Assistant</h3>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#171A2B]">
+                    BrandPulse Copilot
+                  </h3>
                   <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="text-[8px] font-black uppercase text-slate-500 tracking-widest">Gemini Context Aware</span>
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        contextLoading ? 'bg-[#F4A62A] animate-ping' : 'bg-[#16A36A] animate-pulse'
+                      }`}
+                    />
+                    <span className="text-[10px] font-semibold uppercase text-[#687087] tracking-wider">
+                      {contextLoading ? 'Syncing Brand Context...' : 'Workspace Context Active'}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 relative z-10">
+              <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
-                    setMessages([
-                      {
-                        role: 'model',
-                        text: getGreetingMessage()
-                      }
-                    ]);
+                    setErrorBanner(null);
+                    setMessages([{ role: 'model', text: getGreetingMessage() }]);
                   }}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-indigo-500/50 bg-slate-100/50 dark:bg-slate-900/50 text-[10px] font-black uppercase text-slate-400 hover:text-indigo-400 transition-all cursor-pointer flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-xl border border-[#E8EAF2] hover:border-[#DCD2FF] bg-[#F8F9FC] hover:bg-[#F1EDFF] text-2xs font-bold uppercase text-[#171A2B] hover:text-[#6D4AFF] transition-colors cursor-pointer flex items-center gap-1"
                   title="Start a new conversation"
                 >
                   <Plus className="h-3 w-3" />
                   New Chat
                 </button>
                 <button
+                  type="button"
                   onClick={onClose}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer"
-                  title="Close Assistant"
+                  aria-label="Close AI Copilot"
+                  className="p-1.5 rounded-xl hover:bg-[#F1F3F9] text-[#687087] hover:text-[#171A2B] transition-colors cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             </div>
 
-            {/* Conversation messages viewport */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 min-h-0 select-text">
+            {errorBanner && (
+              <div className="px-4 py-2.5 bg-[#FFF0F3] border-b border-[#FCCCD8] flex items-center gap-2 text-2xs text-[#EF476F] font-semibold">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{errorBanner}</span>
+              </div>
+            )}
+
+            {/* Messages */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-4 min-h-0 select-text bg-[#F8F9FC]">
               {messages.map((msg, index) => {
                 const isModel = msg.role === 'model';
                 return (
-                  <div 
+                  <div
                     key={index}
                     className={`flex items-start gap-3 ${isModel ? '' : 'flex-row-reverse'}`}
                   >
-                    {/* Role Avatar icon */}
-                    <div className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 border text-[10px] font-bold ${
-                      isModel 
-                        ? 'bg-indigo-500/10 border-indigo-500/25 text-indigo-400' 
-                        : 'bg-purple-500/10 border-purple-500/25 text-purple-400'
-                    }`}>
-                      {isModel ? <Bot className="h-4 w-4" /> : 'ME'}
+                    <div
+                      className={`h-7 w-7 rounded-xl flex items-center justify-center shrink-0 border text-[10px] font-bold ${
+                        isModel
+                          ? 'bg-[#F1EDFF] border-[#DCD2FF] text-[#6D4AFF]'
+                          : 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
+                      }`}
+                    >
+                      {isModel ? <Bot className="h-4 w-4" /> : 'YOU'}
                     </div>
 
-                    {/* Chat Bubble card */}
-                    <div className={`p-3.5 rounded-2xl max-w-[80%] border ${
-                      isModel
-                        ? 'bg-slate-100 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                        : 'bg-indigo-50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-900/40 text-slate-800 dark:text-slate-200'
-                    }`}>
+                    <div
+                      className={`p-3.5 rounded-2xl max-w-[82%] border shadow-xs ${
+                        msg.isError
+                          ? 'bg-[#FFF0F3] border-[#FCCCD8] text-[#171A2B]'
+                          : isModel
+                          ? 'bg-[#FFFFFF] border-[#E8EAF2] text-[#171A2B]'
+                          : 'bg-[#6D4AFF] border-[#6D4AFF] text-white [&_*]:text-white'
+                      }`}
+                    >
                       <Markdown content={msg.text} />
                     </div>
                   </div>
                 );
               })}
 
-              {/* Typing indicator state */}
               {loading && (
-                <div className="flex items-start gap-3 animate-pulse">
-                  <div className="h-7 w-7 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-indigo-400 flex items-center justify-center shrink-0">
+                <div className="flex items-start gap-3">
+                  <div className="h-7 w-7 rounded-xl bg-[#F1EDFF] border border-[#DCD2FF] text-[#6D4AFF] flex items-center justify-center shrink-0">
                     <Bot className="h-4 w-4" />
                   </div>
-                  <div className="p-3 bg-slate-100 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 text-slate-400 rounded-2xl flex items-center gap-2">
-                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '150ms' }} />
-                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '300ms' }} />
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">BrandPulse AI is searching context...</span>
+                  <div className="p-3 bg-[#FFFFFF] border border-[#E8EAF2] text-[#687087] rounded-2xl flex items-center gap-2">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[#6D4AFF] animate-bounce"
+                      style={{ animationDelay: '0ms' }}
+                    />
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[#6D4AFF] animate-bounce"
+                      style={{ animationDelay: '150ms' }}
+                    />
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[#6D4AFF] animate-bounce"
+                      style={{ animationDelay: '300ms' }}
+                    />
+                    <span className="text-2xs font-bold text-[#687087] uppercase tracking-wider ml-1">
+                      Analyzing workspace data...
+                    </span>
                   </div>
                 </div>
               )}
 
               <div ref={chatEndRef} />
-             </div>
+            </div>
 
-             <AnimatePresence>
-               {showSuggestions && !loading && (
-                 <motion.div
-                   initial={{ opacity: 1, height: 'auto' }}
-                   exit={{ opacity: 0, height: 0, transition: { duration: 0.3 } }}
-                   className="border-t bg-slate-50/80 dark:bg-slate-950/20 py-3 select-none shrink-0 overflow-hidden" 
-                   style={{ borderColor: 'var(--color-border)' }}
-                 >
-                   {/* Desktop Suggestion Grid */}
-                   <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 px-4 max-h-40 overflow-y-auto custom-scrollbar">
-                     {getSuggestions().map((s) => (
-                       <button
-                         key={s.id}
-                         type="button"
-                         onClick={() => handleSuggestionClick(s.prompt)}
-                         className="p-2.5 bg-slate-100 dark:bg-slate-900/40 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/35 rounded-xl text-left transition-all duration-300 group cursor-pointer flex flex-col justify-between shrink-0 min-w-0"
-                       >
-                         <div className="flex items-center gap-1.5 min-w-0">
-                           {s.icon}
-                           <span className="text-[9px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400 truncate">
-                             {s.title}
-                           </span>
-                         </div>
-                         <p className="text-[8px] text-slate-500 group-hover:text-slate-450 mt-1 leading-normal font-bold line-clamp-2">
-                           {s.desc}
-                         </p>
-                       </button>
-                     ))}
-                   </div>
+            {/* Suggested Prompts */}
+            <AnimatePresence>
+              {showSuggestions && !loading && (
+                <motion.div
+                  initial={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0, transition: { duration: 0.25 } }}
+                  className="border-t border-[#E8EAF2] py-3 select-none shrink-0 overflow-hidden bg-[#FFFFFF]"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 px-4 max-h-44 overflow-y-auto">
+                    {getSuggestions().map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => sendMessage(s.prompt)}
+                        className="p-2.5 bg-[#F8F9FC] hover:bg-[#F1EDFF]/70 border border-[#E8EAF2] hover:border-[#DCD2FF] rounded-xl text-left transition-colors cursor-pointer flex items-start gap-2"
+                      >
+                        <span className="mt-0.5">{s.icon}</span>
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#171A2B] block truncate">
+                            {s.title}
+                          </span>
+                          <span className="text-[10px] text-[#687087] line-clamp-1 mt-0.5 block">
+                            {s.desc}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-                   {/* Mobile Scrollable suggestion chips */}
-                   <div className="flex sm:hidden overflow-x-auto gap-2 px-4 pb-1 scrollbar-none snap-x snap-mandatory">
-                     {getSuggestions().map((s) => (
-                       <button
-                         key={s.id}
-                         type="button"
-                         onClick={() => handleSuggestionClick(s.prompt)}
-                         className="px-3.5 py-2 bg-slate-100 dark:bg-slate-900/40 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/35 rounded-xl text-left transition-all shrink-0 flex items-center gap-2 max-w-[200px] snap-start cursor-pointer"
-                       >
-                         {s.icon}
-                         <div className="min-w-0">
-                           <span className="text-[9px] font-black uppercase tracking-wider text-slate-355 block truncate">
-                             {s.title}
-                           </span>
-                           <span className="text-[7px] text-slate-500 block truncate mt-0.5 font-bold">
-                             {s.desc}
-                           </span>
-                         </div>
-                       </button>
-                     ))}
-                   </div>
-                 </motion.div>
-               )}
-             </AnimatePresence>
-
-             {/* Input query field form */}
-            <form 
+            {/* Input Form */}
+            <form
               onSubmit={handleSend}
-              className="p-4 border-t flex items-center gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/10" style={{ borderColor: 'var(--color-border)' }}
+              className="p-4 border-t border-[#E8EAF2] bg-[#FFFFFF] flex items-center gap-2.5 shrink-0"
             >
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={loading}
-                placeholder="Ask assistant to summarize threats or marketing campaigns..."
-                className="flex-1 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 outline-none focus:border-indigo-500 transition-colors"
+                placeholder="Ask Copilot about threats, mentions, or reports..."
+                className="flex-1 bg-[#F8F9FC] border border-[#E8EAF2] rounded-xl px-4 py-2.5 text-xs text-[#171A2B] placeholder-[#8E95AA] outline-none focus:border-[#6D4AFF]"
               />
               <button
                 type="submit"
                 disabled={!input.trim() || loading}
-                className="h-9 w-9 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-30 disabled:hover:bg-indigo-600 rounded-xl flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
+                aria-label="Send message"
+                className="h-10 w-10 bg-[#6D4AFF] hover:bg-[#5B38F0] disabled:opacity-35 rounded-xl flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
               >
                 <Send className="h-4 w-4" />
               </button>

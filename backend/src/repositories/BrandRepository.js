@@ -1,5 +1,6 @@
 import BaseRepository from './BaseRepository.js';
 import Brand from '../models/Brand.js';
+import { buildTenantScope } from '../utils/tenantScope.js';
 
 class BrandRepository extends BaseRepository {
   constructor() {
@@ -12,6 +13,14 @@ class BrandRepository extends BaseRepository {
 
   async findByUser(userId) {
     return this.find({ createdBy: userId });
+  }
+
+  async findForUser(user, extra = {}) {
+    return this.find(buildTenantScope(user, extra));
+  }
+
+  async findOneForUser(user, extra = {}) {
+    return this.findOne(buildTenantScope(user, extra));
   }
 }
 

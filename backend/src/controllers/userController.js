@@ -10,10 +10,10 @@ import logger from '../config/logger.js';
 export const getTeamUsers = async (req, res, next) => {
   const { page, limit, sort } = req.query;
   try {
-    const results = await UserRepository.paginate(
-      { organization: req.user.organization },
-      { page, limit, sort }
-    );
+    const filter = req.user.organization
+      ? { organization: req.user.organization }
+      : { _id: req.user._id };
+    const results = await UserRepository.paginate(filter, { page, limit, sort });
     res.json({ success: true, ...results });
   } catch (error) {
     next(error);
@@ -112,10 +112,15 @@ export const changePassword = async (req, res, next) => {
 // @access  Private/Admin
 export const deleteUser = async (req, res, next) => {
   try {
-    const user = await UserRepository.findOne({
-      _id: req.params.id,
-      organization: req.user.organization,
-    });
+    if (!req.user.organization && String(req.params.id) !== String(req.user._id)) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const user = await UserRepository.findOne(
+      req.user.organization
+        ? { _id: req.params.id, organization: req.user.organization }
+        : { _id: req.params.id }
+    );
 
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });

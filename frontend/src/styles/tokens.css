@@ -1,0 +1,78 @@
+/* ═══════════════════════════════════════════════════════════════
+   BrandPulse AI — Official Light SaaS Design Tokens
+   Clean enterprise light design system.
+   ═══════════════════════════════════════════════════════════════ */
+
+:root,
+html.light,
+:root.light {
+  /* ── Brand & Surface Palette ── */
+  --bg-primary:           #F8F9FC;
+  --bg-secondary:         #F1F3F9;
+  --surface-dashboard:    #F8F9FC;
+  --surface-card:         #FFFFFF;
+  --surface-card-hover:   #FCFCFE;
+  --bg-light:             #F1EDFF;
+  --surface-white:        #FFFFFF;
+
+  /* ── Soft Tint Surfaces ── */
+  --tint-lavender:        #F1EDFF;
+  --tint-blue:            #EAF2FF;
+  --tint-green:           #E8F8F0;
+  --tint-pink:            #FFF0F3;
+  --tint-amber:           #FFF8EB;
+
+  /* ── Accent & Gradient Tokens ── */
+  --accent-primary:       #6D4AFF;
+  --accent-secondary:     #8B5CF6;
+  --accent-bright:        #8B5CF6;
+  --accent-blue:          #4785F5;
+  --accent-teal:          #14B8A6;
+  --gradient-primary:     linear-gradient(135deg, #6D4AFF 0%, #8B5CF6 100%);
+  --gradient-hero-text:   linear-gradient(90deg, #6D4AFF 0%, #8B5CF6 100%);
+
+  /* ── Analytics Semantic Tokens ── */
+  --analytics-positive:   #16A36A;
+  --analytics-negative:   #EF476F;
+  --analytics-neutral:    #F4A62A;
+  --analytics-blue:       #4785F5;
+  --analytics-purple:     #8B5CF6;
+  --analytics-teal:       #14B8A6;
+
+  /* ── Borders & Crisp Elevation ── */
+  --border-subtle:        #E8EAF2;
+  --border-glow:          #D5CCF8;
+  --border-glow-strong:   #8B5CF6;
+  --ring-focus:           rgba(109, 74, 255, 0.2);
+
+  --shadow-card:          0 1px 2px rgba(23, 26, 43, 0.04), 0 8px 24px -8px rgba(23, 26, 43, 0.06);
+  --shadow-card-hover:    0 6px 16px -4px rgba(23, 26, 43, 0.07), 0 14px 32px -10px rgba(109, 74, 255, 0.12);
+  --shadow-glow-btn:      0 6px 16px -4px rgba(109, 74, 255, 0.32);
+  --shadow-dropdown:      0 12px 32px -6px rgba(23, 26, 43, 0.12), 0 0 0 1px #E8EAF2;
+  --shadow-panel:         0 20px 48px -12px rgba(23, 26, 43, 0.16), 0 0 0 1px #E8EAF2;
+
+  /* ── Theme Bridge Variables ── */
+  --color-bg:             #F8F9FC;
+  --color-bg-alt:         #F1EDFF;
+  --color-surface:        #FFFFFF;
+  --color-surface-alt:    #F8F9FC;
+  --color-card:           #FFFFFF;
+  --color-card-hover:     #FCFCFE;
+  --color-border:         #E8EAF2;
+  --color-border-soft:    #F0F2F7;
+  --color-text-primary:   #171A2B;
+  --color-text-second:    #33384D;
+  --color-text-muted:     #687087;
+  --color-text-faint:     #8E95AA;
+  --color-sidebar:        #FFFFFF;
+  --color-navbar:         rgba(255, 255, 255, 0.92);
+  --color-dropdown:       #FFFFFF;
+  --color-input:          #FFFFFF;
+  --color-modal-bg:       #FFFFFF;
+  --color-modal-overlay:  rgba(23, 26, 43, 0.38);
+  --color-footer:         #FFFFFF;
+  --color-scrollbar:      rgba(104, 112, 135, 0.25);
+  --color-accent:         #F1EDFF;
+  --color-skeleton-base:  #EEF0F6;
+  --color-skeleton-shine: #F8F9FC;
+}

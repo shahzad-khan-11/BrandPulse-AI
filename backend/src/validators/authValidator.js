@@ -9,6 +9,11 @@ export const registerSchema = z.object({
     .email({ message: 'Please provide a valid email address' })
     .trim()
     .toLowerCase(),
+  orgName: z.string()
+    .trim()
+    .max(100, { message: 'Organization name cannot exceed 100 characters' })
+    .nullish()
+    .or(z.literal('')),
   password: z.string()
     .min(6, { message: 'Password must be at least 6 characters long' })
     .max(100, { message: 'Password cannot exceed 100 characters' }),

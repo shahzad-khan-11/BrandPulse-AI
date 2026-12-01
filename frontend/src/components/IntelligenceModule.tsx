@@ -341,28 +341,28 @@ const IntelligenceModule: React.FC = () => {
 
     return (
       <div className="space-y-1">
-        <div className="flex justify-between text-xxs font-bold text-slate-300">
+        <div className="flex justify-between text-xxs font-bold text-[#171A2B]">
           <span>{locA}: {valA} ({pctA}%)</span>
-          <span className="uppercase text-slate-400">{label}</span>
+          <span className="uppercase text-[#687087]">{label}</span>
           <span>{locB}: {valB} ({pctB}%)</span>
         </div>
-        <div className="h-2.5 w-full bg-slate-950 rounded-full overflow-hidden flex border border-slate-800">
-          <div style={{ width: `${pctA}%` }} className="bg-indigo-500 h-full transition-all duration-500" title={`${locA}: ${valA}`} />
-          <div style={{ width: `${pctB}%` }} className="bg-purple-500 h-full transition-all duration-500" title={`${locB}: ${valB}`} />
+        <div className="h-2.5 w-full bg-[#F1F3F9] rounded-full overflow-hidden flex border border-[#E8EAF2]">
+          <div style={{ width: `${pctA}%` }} className="bg-[#6D4AFF] h-full transition-all duration-500" title={`${locA}: ${valA}`} />
+          <div style={{ width: `${pctB}%` }} className="bg-[#4785F5] h-full transition-all duration-500" title={`${locB}: ${valB}`} />
         </div>
       </div>
     );
   };
 
   return (
-    <div className="space-y-6 text-slate-100 font-sans">
+    <div className="space-y-6 text-[#171A2B] font-sans">
       
       {/* Toast Notification */}
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-[99999] flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-2xl border transition-all ${
+        <div className={`fixed bottom-6 right-6 z-[99999] flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-lg border transition-all ${
           toast.success 
-            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' 
-            : 'bg-amber-500/10 border-amber-500/30 text-amber-400'
+            ? 'bg-[#E8F8F0] border-[#16A36A]/30 text-[#16A36A]' 
+            : 'bg-[#FFF8EB] border-[#F4A62A]/30 text-[#C87D0A]'
         }`}>
           <CheckCircle className="h-5 w-5" />
           <span className="text-xs font-semibold">{toast.message}</span>
@@ -370,25 +370,27 @@ const IntelligenceModule: React.FC = () => {
       )}
 
       {/* Header Bar */}
-      <div className="glass-panel p-6 flex flex-col md:flex-row justify-between items-center gap-4 bg-slate-900/40">
+      <div className="glass-panel p-6 flex flex-col md:flex-row justify-between items-center gap-4">
         <div className="flex items-center gap-3">
-          <Sparkles className="h-5 w-5 text-indigo-400" />
+          <div className="h-9 w-9 rounded-xl bg-[#F1EDFF] border border-[#6D4AFF]/15 flex items-center justify-center">
+            <Sparkles className="h-4.5 w-4.5 text-[#6D4AFF]" />
+          </div>
           <div>
-            <h2 className="text-base font-extrabold text-slate-100">Brand Intelligence Suite</h2>
-            <p className="text-xxs text-slate-400 font-semibold">City/State Comparisons · Priority Ratings · Spam Detection · AI Reply Dispatch</p>
+            <h2 className="text-base font-extrabold text-[#171A2B]">Brand Intelligence Suite</h2>
+            <p className="text-xxs text-[#687087] font-semibold">City/State Comparisons · Priority Ratings · Spam Detection · AI Reply Dispatch</p>
           </div>
         </div>
 
         {/* Brand Selector */}
         <div className="flex items-center gap-2">
-          <Building className="h-4 w-4 text-indigo-400" />
+          <Building className="h-4 w-4 text-[#6D4AFF]" />
           <select
             value={selectedBrandId}
             onChange={(e) => setSelectedBrandId(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 outline-none cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none cursor-pointer focus:border-[#6D4AFF]"
           >
             {brands.map((b) => (
-              <option key={b._id} value={b._id} className="bg-slate-900 text-slate-100">
+              <option key={b._id} value={b._id}>
                 {b.name}
               </option>
             ))}
@@ -397,11 +399,11 @@ const IntelligenceModule: React.FC = () => {
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-800 pb-2 overflow-x-auto">
+      <div className="flex items-center gap-2 border-b border-[#E8EAF2] pb-3 overflow-x-auto">
         <button
           onClick={() => setActiveTab('comparison')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeTab === 'comparison' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200 bg-slate-900/40'
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            activeTab === 'comparison' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B] bg-white border border-[#E8EAF2]'
           }`}
         >
           <MapPin className="h-3.5 w-3.5" />
@@ -409,8 +411,8 @@ const IntelligenceModule: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveTab('topics')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeTab === 'topics' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200 bg-slate-900/40'
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            activeTab === 'topics' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B] bg-white border border-[#E8EAF2]'
           }`}
         >
           <TrendingUp className="h-3.5 w-3.5" />
@@ -418,8 +420,8 @@ const IntelligenceModule: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveTab('hashtags')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeTab === 'hashtags' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200 bg-slate-900/40'
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            activeTab === 'hashtags' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B] bg-white border border-[#E8EAF2]'
           }`}
         >
           <Hash className="h-3.5 w-3.5" />
@@ -427,8 +429,8 @@ const IntelligenceModule: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveTab('priority')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeTab === 'priority' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200 bg-slate-900/40'
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            activeTab === 'priority' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B] bg-white border border-[#E8EAF2]'
           }`}
         >
           <ShieldAlert className="h-3.5 w-3.5" />
@@ -436,8 +438,8 @@ const IntelligenceModule: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveTab('spam')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeTab === 'spam' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200 bg-slate-900/40'
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            activeTab === 'spam' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B] bg-white border border-[#E8EAF2]'
           }`}
         >
           <AlertTriangle className="h-3.5 w-3.5" />
@@ -445,8 +447,8 @@ const IntelligenceModule: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveTab('replies')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeTab === 'replies' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200 bg-slate-900/40'
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            activeTab === 'replies' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B] bg-white border border-[#E8EAF2]'
           }`}
         >
           <MessageSquare className="h-3.5 w-3.5" />
@@ -454,23 +456,21 @@ const IntelligenceModule: React.FC = () => {
         </button>
       </div>
 
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          1, 2 & 3. LOCATION COMPARISON TAB (Graph + Detailed Cards)
-         ───────────────────────────────────────────────────────────────────────────── */}
+      {/* 1. LOCATION COMPARISON TAB */}
       {activeTab === 'comparison' && (
         <div className="space-y-6">
-          <div className="glass-panel p-6 bg-slate-900/40 space-y-4">
+          <div className="glass-panel p-6 space-y-4">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="flex items-center gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <div className="flex items-center gap-2 bg-[#F8F9FC] p-1 rounded-xl border border-[#E8EAF2]">
                 <button
                   onClick={() => { setCompType('city'); setLocA('Delhi'); setLocB('Patna'); }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all ${compType === 'city' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${compType === 'city' ? 'bg-[#6D4AFF] text-white' : 'text-[#687087]'}`}
                 >
                   City vs City
                 </button>
                 <button
                   onClick={() => { setCompType('state'); setLocA('Bihar'); setLocB('Maharashtra'); }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all ${compType === 'state' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${compType === 'state' ? 'bg-[#6D4AFF] text-white' : 'text-[#687087]'}`}
                 >
                   State vs State
                 </button>
@@ -482,22 +482,22 @@ const IntelligenceModule: React.FC = () => {
                   value={locA}
                   onChange={(e) => setLocA(e.target.value)}
                   placeholder={compType === 'city' ? 'City A (e.g. Delhi)' : 'State A (e.g. Bihar)'}
-                  className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 outline-none w-36"
+                  className="px-3 py-2 rounded-xl bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none w-36 focus:border-[#6D4AFF]"
                 />
-                <span className="text-xs font-black text-indigo-400">VS</span>
+                <span className="text-xs font-black text-[#6D4AFF]">VS</span>
                 <input
                   type="text"
                   value={locB}
                   onChange={(e) => setLocB(e.target.value)}
                   placeholder={compType === 'city' ? 'City B (e.g. Patna)' : 'State B (e.g. Maharashtra)'}
-                  className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 outline-none w-36"
+                  className="px-3 py-2 rounded-xl bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none w-36 focus:border-[#6D4AFF]"
                 />
               </div>
 
               <button
                 onClick={fetchComparison}
                 disabled={compLoading}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md transition-all"
+                className="px-4 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs transition-all cursor-pointer"
               >
                 {compLoading ? 'Comparing...' : 'Run Comparison'}
               </button>
@@ -505,30 +505,28 @@ const IntelligenceModule: React.FC = () => {
           </div>
 
           {compLoading ? (
-            <div className="py-12 text-center text-xs text-slate-400 font-bold">Loading comparison data...</div>
+            <div className="py-12 text-center text-xs text-[#687087] font-bold">Loading comparison data...</div>
           ) : compError ? (
-            <div className="glass-panel p-6 bg-slate-900/40 text-center text-xs text-rose-400 font-bold flex flex-col items-center gap-2">
-              <AlertCircle className="h-6 w-6 text-rose-500" />
+            <div className="glass-panel p-6 border-[#EF476F]/25 text-center text-xs text-[#EF476F] font-bold flex flex-col items-center gap-2">
+              <AlertCircle className="h-6 w-6 text-[#EF476F]" />
               <span>{compError}</span>
             </div>
-          ) : compData && (compData.locA.totalMentions > 0 || compData.locB.totalMentions > 0) ? (
+          ) : compData?.locA && compData?.locB && (compData.locA.totalMentions > 0 || compData.locB.totalMentions > 0) ? (
             <div className="space-y-6">
               
-              {/* Comparative Summary Banner */}
               {compData.summary && (
-                <div className="glass-panel p-4 bg-indigo-950/20 border border-indigo-500/30 rounded-xl flex items-center gap-3">
-                  <Sparkles className="h-5 w-5 text-indigo-400 shrink-0" />
-                  <p className="text-xs text-slate-200 font-semibold">{compData.summary}</p>
+                <div className="glass-panel p-4 bg-[#F1EDFF] border-[#6D4AFF]/20 rounded-xl flex items-center gap-3">
+                  <Sparkles className="h-5 w-5 text-[#6D4AFF] shrink-0" />
+                  <p className="text-xs text-[#171A2B] font-semibold">{compData.summary}</p>
                 </div>
               )}
 
-              {/* Graphical Visual Comparison Bar Matrix */}
-              <div className="glass-panel p-6 bg-slate-900/40 space-y-4">
-                <h4 className="text-xs font-extrabold text-slate-200 uppercase tracking-wider flex items-center justify-between">
+              <div className="glass-panel p-6 space-y-4">
+                <h4 className="text-xs font-extrabold text-[#171A2B] uppercase tracking-wider flex items-center justify-between">
                   <span>Visual Comparison Graph</span>
                   <div className="flex items-center gap-4 text-xxs font-bold">
-                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-indigo-500" /> {locA}</span>
-                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-purple-500" /> {locB}</span>
+                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#6D4AFF]" /> {locA}</span>
+                    <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-[#4785F5]" /> {locB}</span>
                   </div>
                 </h4>
 
@@ -544,119 +542,117 @@ const IntelligenceModule: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 
                 {/* Location A Card */}
-                <div className="glass-panel p-6 bg-slate-900/40 border-l-4 border-l-indigo-500 space-y-4">
-                  <div className="flex justify-between items-center pb-2 border-b border-slate-800">
-                    <h3 className="text-base font-black text-slate-100 flex items-center gap-2">
-                      <MapPin className="h-4.5 w-4.5 text-indigo-400" />
+                <div className="glass-panel p-6 border-l-4 border-l-[#6D4AFF] space-y-4">
+                  <div className="flex justify-between items-center pb-2 border-b border-[#E8EAF2]">
+                    <h3 className="text-base font-black text-[#171A2B] flex items-center gap-2">
+                      <MapPin className="h-4.5 w-4.5 text-[#6D4AFF]" />
                       {compData.locA.location}
                     </h3>
-                    <span className="text-xxs font-black uppercase px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                    <span className="text-xxs font-black uppercase px-2 py-0.5 rounded bg-[#F1EDFF] text-[#6D4AFF] border border-[#6D4AFF]/15">
                       Total: {compData.locA.totalMentions}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                    <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Positive</span>
-                      <strong className="text-emerald-400 text-sm">{compData.locA.positiveMentions}</strong>
+                    <div className="bg-[#E8F8F0] p-2.5 rounded-lg border border-[#16A36A]/20">
+                      <span className="text-[10px] text-[#687087] font-bold uppercase block">Positive</span>
+                      <strong className="text-[#16A36A] text-sm">{compData.locA.positiveMentions}</strong>
                     </div>
-                    <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Neutral</span>
-                      <strong className="text-slate-300 text-sm">{compData.locA.neutralMentions}</strong>
+                    <div className="bg-[#F8F9FC] p-2.5 rounded-lg border border-[#E8EAF2]">
+                      <span className="text-[10px] text-[#687087] font-bold uppercase block">Neutral</span>
+                      <strong className="text-[#171A2B] text-sm">{compData.locA.neutralMentions}</strong>
                     </div>
-                    <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Negative</span>
-                      <strong className="text-rose-400 text-sm">{compData.locA.negativeMentions}</strong>
+                    <div className="bg-[#FFF0F3] p-2.5 rounded-lg border border-[#EF476F]/20">
+                      <span className="text-[10px] text-[#687087] font-bold uppercase block">Negative</span>
+                      <strong className="text-[#EF476F] text-sm">{compData.locA.negativeMentions}</strong>
                     </div>
                   </div>
 
-                  <div className="space-y-2 text-xs text-slate-350 bg-slate-950 p-3 rounded-lg border border-slate-800">
-                    <p><strong>Avg Sentiment Score:</strong> <span className={compData.locA.sentimentScore >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{compData.locA.sentimentScore ?? 'N/A'}</span></p>
-                    <p><strong>Critical Priority:</strong> {compData.locA.criticalCount ?? 'N/A'}</p>
-                    <p><strong>High Priority:</strong> {compData.locA.highCount ?? 'N/A'}</p>
-                    <p><strong>Medium Priority:</strong> {compData.locA.mediumCount ?? 'N/A'}</p>
-                    <p><strong>Low Priority:</strong> {compData.locA.lowCount ?? 'N/A'}</p>
-                    <p><strong>Spam Mentions:</strong> {compData.locA.spamCount ?? 'N/A'}</p>
-                    <p><strong>Potentially Fake:</strong> {compData.locA.potentiallyFakeCount ?? 'N/A'}</p>
+                  <div className="space-y-2 text-xs text-[#4B5565] bg-[#F8F9FC] p-3 rounded-lg border border-[#E8EAF2]">
+                    <p><strong className="text-[#171A2B]">Avg Sentiment Score:</strong> <span className={compData.locA.sentimentScore >= 0 ? 'text-[#16A36A] font-bold' : 'text-[#EF476F] font-bold'}>{compData.locA.sentimentScore ?? 'N/A'}</span></p>
+                    <p><strong className="text-[#171A2B]">Critical Priority:</strong> {compData.locA.criticalCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">High Priority:</strong> {compData.locA.highCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Medium Priority:</strong> {compData.locA.mediumCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Low Priority:</strong> {compData.locA.lowCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Spam Mentions:</strong> {compData.locA.spamCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Potentially Fake:</strong> {compData.locA.potentiallyFakeCount ?? 'N/A'}</p>
                   </div>
                 </div>
 
                 {/* Location B Card */}
-                <div className="glass-panel p-6 bg-slate-900/40 border-l-4 border-l-purple-500 space-y-4">
-                  <div className="flex justify-between items-center pb-2 border-b border-slate-800">
-                    <h3 className="text-base font-black text-slate-100 flex items-center gap-2">
-                      <MapPin className="h-4.5 w-4.5 text-purple-400" />
+                <div className="glass-panel p-6 border-l-4 border-l-[#4785F5] space-y-4">
+                  <div className="flex justify-between items-center pb-2 border-b border-[#E8EAF2]">
+                    <h3 className="text-base font-black text-[#171A2B] flex items-center gap-2">
+                      <MapPin className="h-4.5 w-4.5 text-[#4785F5]" />
                       {compData.locB.location}
                     </h3>
-                    <span className="text-xxs font-black uppercase px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                    <span className="text-xxs font-black uppercase px-2 py-0.5 rounded bg-[#EAF2FF] text-[#4785F5] border border-[#4785F5]/20">
                       Total: {compData.locB.totalMentions}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                    <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Positive</span>
-                      <strong className="text-emerald-400 text-sm">{compData.locB.positiveMentions}</strong>
+                    <div className="bg-[#E8F8F0] p-2.5 rounded-lg border border-[#16A36A]/20">
+                      <span className="text-[10px] text-[#687087] font-bold uppercase block">Positive</span>
+                      <strong className="text-[#16A36A] text-sm">{compData.locB.positiveMentions}</strong>
                     </div>
-                    <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Neutral</span>
-                      <strong className="text-slate-300 text-sm">{compData.locB.neutralMentions}</strong>
+                    <div className="bg-[#F8F9FC] p-2.5 rounded-lg border border-[#E8EAF2]">
+                      <span className="text-[10px] text-[#687087] font-bold uppercase block">Neutral</span>
+                      <strong className="text-[#171A2B] text-sm">{compData.locB.neutralMentions}</strong>
                     </div>
-                    <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Negative</span>
-                      <strong className="text-rose-400 text-sm">{compData.locB.negativeMentions}</strong>
+                    <div className="bg-[#FFF0F3] p-2.5 rounded-lg border border-[#EF476F]/20">
+                      <span className="text-[10px] text-[#687087] font-bold uppercase block">Negative</span>
+                      <strong className="text-[#EF476F] text-sm">{compData.locB.negativeMentions}</strong>
                     </div>
                   </div>
 
-                  <div className="space-y-2 text-xs text-slate-350 bg-slate-950 p-3 rounded-lg border border-slate-800">
-                    <p><strong>Avg Sentiment Score:</strong> <span className={compData.locB.sentimentScore >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{compData.locB.sentimentScore ?? 'N/A'}</span></p>
-                    <p><strong>Critical Priority:</strong> {compData.locB.criticalCount ?? 'N/A'}</p>
-                    <p><strong>High Priority:</strong> {compData.locB.highCount ?? 'N/A'}</p>
-                    <p><strong>Medium Priority:</strong> {compData.locB.mediumCount ?? 'N/A'}</p>
-                    <p><strong>Low Priority:</strong> {compData.locB.lowCount ?? 'N/A'}</p>
-                    <p><strong>Spam Mentions:</strong> {compData.locB.spamCount ?? 'N/A'}</p>
-                    <p><strong>Potentially Fake:</strong> {compData.locB.potentiallyFakeCount ?? 'N/A'}</p>
+                  <div className="space-y-2 text-xs text-[#4B5565] bg-[#F8F9FC] p-3 rounded-lg border border-[#E8EAF2]">
+                    <p><strong className="text-[#171A2B]">Avg Sentiment Score:</strong> <span className={compData.locB.sentimentScore >= 0 ? 'text-[#16A36A] font-bold' : 'text-[#EF476F] font-bold'}>{compData.locB.sentimentScore ?? 'N/A'}</span></p>
+                    <p><strong className="text-[#171A2B]">Critical Priority:</strong> {compData.locB.criticalCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">High Priority:</strong> {compData.locB.highCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Medium Priority:</strong> {compData.locB.mediumCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Low Priority:</strong> {compData.locB.lowCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Spam Mentions:</strong> {compData.locB.spamCount ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Potentially Fake:</strong> {compData.locB.potentiallyFakeCount ?? 'N/A'}</p>
                   </div>
                 </div>
 
               </div>
             </div>
           ) : (
-            <div className="text-center py-12 glass-panel bg-slate-900/40 text-slate-400 text-xs font-bold">
+            <div className="text-center py-12 glass-panel text-[#687087] text-xs font-bold">
               No comparison data available for the selected locations.
             </div>
           )}
         </div>
       )}
 
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          4. TRENDING HASHTAGS TAB
-         ───────────────────────────────────────────────────────────────────────────── */}
+      {/* 4. TRENDING HASHTAGS TAB */}
       {activeTab === 'hashtags' && (
-        <div className="glass-panel p-6 bg-slate-900/40 space-y-4">
-          <h3 className="text-sm font-extrabold text-slate-100 flex items-center gap-2">
-            <Hash className="h-4.5 w-4.5 text-indigo-400" />
+        <div className="glass-panel p-6 space-y-4">
+          <h3 className="text-sm font-extrabold text-[#171A2B] flex items-center gap-2">
+            <Hash className="h-4.5 w-4.5 text-[#6D4AFF]" />
             Trending Hashtags (Extracted Content Signals)
           </h3>
 
           {hashtagsLoading ? (
-            <div className="py-8 text-center text-xs text-slate-400 font-bold">Loading hashtag insights...</div>
+            <div className="py-8 text-center text-xs text-[#687087] font-bold">Loading hashtag insights...</div>
           ) : hashtags.length === 0 ? (
-            <p className="text-xs text-slate-400 italic text-center py-8">No data available yet.</p>
+            <p className="text-xs text-[#687087] italic text-center py-8">No data available yet.</p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {hashtags.map((item, idx) => (
-                <div key={idx} className="glass-panel p-4 bg-slate-950 border border-slate-800 space-y-2">
+                <div key={idx} className="glass-panel p-4 bg-[#F8F9FC] space-y-2">
                   <div className="flex justify-between items-center">
-                    <span className="text-sm font-black text-indigo-400">{item.hashtag}</span>
-                    <span className="text-xxs font-extrabold uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span className="text-sm font-black text-[#6D4AFF]">{item.hashtag}</span>
+                    <span className="text-xxs font-extrabold uppercase px-2 py-0.5 rounded bg-[#E8F8F0] text-[#16A36A] border border-[#16A36A]/20">
                       {item.trendDirection}
                     </span>
                   </div>
-                  <div className="space-y-1 text-xs text-slate-350">
-                    <p><strong>Mention Count:</strong> {item.count ?? 'N/A'}</p>
-                    <p><strong>Top Location:</strong> {item.topLocation ?? 'N/A'}</p>
-                    <p><strong>Sentiment:</strong> {item.sentiment ?? 'N/A'}</p>
+                  <div className="space-y-1 text-xs text-[#4B5565]">
+                    <p><strong className="text-[#171A2B]">Mention Count:</strong> {item.count ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Top Location:</strong> {item.topLocation ?? 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Sentiment:</strong> {item.sentiment ?? 'N/A'}</p>
                   </div>
                 </div>
               ))}
@@ -665,49 +661,47 @@ const IntelligenceModule: React.FC = () => {
         </div>
       )}
 
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          5. TRENDING TOPICS TAB
-         ───────────────────────────────────────────────────────────────────────────── */}
+      {/* 5. TRENDING TOPICS TAB */}
       {activeTab === 'topics' && (
         <div className="space-y-6">
-          <div className="glass-panel p-6 bg-slate-900/40 space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-100 flex items-center gap-2">
-              <TrendingUp className="h-4.5 w-4.5 text-indigo-400" />
+          <div className="glass-panel p-6 space-y-4">
+            <h3 className="text-sm font-extrabold text-[#171A2B] flex items-center gap-2">
+              <TrendingUp className="h-4.5 w-4.5 text-[#6D4AFF]" />
               Trending Topics (Gemini Semantic Analysis + Aggregation)
             </h3>
 
             {topicsLoading ? (
-              <div className="py-8 text-center text-xs text-slate-400 font-bold">Loading topic insights...</div>
+              <div className="py-8 text-center text-xs text-[#687087] font-bold">Loading topic insights...</div>
             ) : topics.length === 0 ? (
-              <p className="text-xs text-slate-400 italic text-center py-8">No data available yet.</p>
+              <p className="text-xs text-[#687087] italic text-center py-8">No data available yet.</p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {topics.map((t, idx) => (
                   <div 
                     key={idx} 
                     onClick={() => handleTopicClick(t.topic)}
-                    className="glass-panel p-4 bg-slate-950 border border-slate-800 space-y-3 cursor-pointer hover:border-indigo-500/40 transition-all"
+                    className="glass-panel p-4 bg-[#F8F9FC] space-y-3 cursor-pointer hover:border-[#6D4AFF]/40 transition-all"
                   >
                     <div className="flex justify-between items-start gap-2">
-                      <h4 className="text-xs font-bold text-slate-200">{t.topic}</h4>
+                      <h4 className="text-xs font-bold text-[#171A2B]">{t.topic}</h4>
                       <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
-                        t.priority === 'critical' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' : 'bg-slate-800 text-slate-300'
+                        t.priority === 'critical' ? 'bg-[#FFF0F3] text-[#EF476F] border-[#EF476F]/25' : 'bg-white text-[#687087] border-[#E8EAF2]'
                       }`}>
                         {t.priority} Priority
                       </span>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-[10px] text-slate-400 text-center">
-                      <div className="bg-slate-900 p-2 rounded">
+                    <div className="grid grid-cols-3 gap-2 text-[10px] text-[#687087] text-center">
+                      <div className="bg-white p-2 rounded border border-[#E8EAF2]">
                         <span className="block text-[8px] font-bold uppercase">Mentions</span>
-                        <strong className="text-indigo-400 text-xs">{t.count ?? 'N/A'}</strong>
+                        <strong className="text-[#6D4AFF] text-xs">{t.count ?? 'N/A'}</strong>
                       </div>
-                      <div className="bg-slate-900 p-2 rounded">
+                      <div className="bg-white p-2 rounded border border-[#E8EAF2]">
                         <span className="block text-[8px] font-bold uppercase">Sentiment</span>
-                        <strong className="uppercase text-slate-200 text-xs">{t.sentiment ?? 'N/A'}</strong>
+                        <strong className="uppercase text-[#171A2B] text-xs">{t.sentiment ?? 'N/A'}</strong>
                       </div>
-                      <div className="bg-slate-900 p-2 rounded">
+                      <div className="bg-white p-2 rounded border border-[#E8EAF2]">
                         <span className="block text-[8px] font-bold uppercase">Location</span>
-                        <strong className="text-slate-200 text-xs truncate block">{t.location ?? 'N/A'}</strong>
+                        <strong className="text-[#171A2B] text-xs truncate block">{t.location ?? 'N/A'}</strong>
                       </div>
                     </div>
                   </div>
@@ -716,26 +710,25 @@ const IntelligenceModule: React.FC = () => {
             )}
           </div>
 
-          {/* Topic Mentions Drawer / Modal */}
           {selectedTopicName && selectedTopicMentions && (
-            <div className="glass-panel p-6 bg-slate-950 border border-indigo-500/30 space-y-4">
-              <div className="flex justify-between items-center pb-2 border-b border-slate-800">
-                <h4 className="text-xs font-extrabold text-slate-100">
-                  Related Mentions for Topic: <span className="text-indigo-400 font-bold">"{selectedTopicName}"</span>
+            <div className="glass-panel p-6 border-[#6D4AFF]/30 space-y-4">
+              <div className="flex justify-between items-center pb-2 border-b border-[#E8EAF2]">
+                <h4 className="text-xs font-extrabold text-[#171A2B]">
+                  Related Mentions for Topic: <span className="text-[#6D4AFF] font-bold">"{selectedTopicName}"</span>
                 </h4>
-                <button onClick={() => setSelectedTopicName(null)} className="text-slate-400 hover:text-slate-200">
+                <button onClick={() => setSelectedTopicName(null)} className="text-[#687087] hover:text-[#171A2B] cursor-pointer">
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               <div className="space-y-3">
                 {selectedTopicMentions.map((m) => (
-                  <div key={m._id} className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs space-y-1">
-                    <div className="flex justify-between text-xxs text-slate-400">
+                  <div key={m._id} className="p-3 rounded-lg bg-[#F8F9FC] border border-[#E8EAF2] text-xs space-y-1">
+                    <div className="flex justify-between text-xxs text-[#687087]">
                       <span>{m.author} ({m.source})</span>
                       <span>{new Date(m.publishedAt).toLocaleDateString()}</span>
                     </div>
-                    <p className="text-slate-200 font-medium">{m.content}</p>
+                    <p className="text-[#171A2B] font-medium">{m.content}</p>
                   </div>
                 ))}
               </div>
@@ -744,17 +737,15 @@ const IntelligenceModule: React.FC = () => {
         </div>
       )}
 
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          6. PRIORITY SYSTEM TAB (CRITICAL -> HIGH -> MEDIUM -> LOW)
-         ───────────────────────────────────────────────────────────────────────────── */}
+      {/* 6. PRIORITY SYSTEM TAB */}
       {activeTab === 'priority' && (
         <div className="space-y-6">
-          <div className="glass-panel p-4 bg-slate-900/40 flex items-center gap-3">
-            <span className="text-xs font-bold text-slate-300">Filter Priority:</span>
+          <div className="glass-panel p-4 flex items-center gap-3">
+            <span className="text-xs font-bold text-[#171A2B]">Filter Priority:</span>
             <select
               value={priorityFilter}
               onChange={(e) => setPriorityFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 outline-none"
+              className="px-3 py-1.5 rounded-lg bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none"
             >
               <option value="">All Priorities (Sorted Critical ↓ Low)</option>
               <option value="critical">Critical Only</option>
@@ -766,56 +757,56 @@ const IntelligenceModule: React.FC = () => {
 
           <div className="space-y-4">
             {priorityLoading ? (
-              <div className="py-8 text-center text-xs text-slate-400 font-bold">Loading priority mentions...</div>
+              <div className="py-8 text-center text-xs text-[#687087] font-bold">Loading priority mentions...</div>
             ) : priorityMentions.length === 0 ? (
-              <p className="text-xs text-slate-400 italic text-center py-8">No data available yet.</p>
+              <p className="text-xs text-[#687087] italic text-center py-8">No data available yet.</p>
             ) : (
               priorityMentions.map((m) => (
-                <div key={m._id} className={`glass-panel p-5 bg-slate-900/40 border space-y-3 ${
-                  m.priority === 'critical' ? 'border-l-4 border-l-rose-500 border-rose-500/30' :
-                  m.priority === 'high' ? 'border-l-4 border-l-amber-500 border-amber-500/30' :
-                  'border-slate-800'
+                <div key={m._id} className={`glass-panel p-5 border space-y-3 ${
+                  m.priority === 'critical' ? 'border-l-4 border-l-[#EF476F]' :
+                  m.priority === 'high' ? 'border-l-4 border-l-[#F4A62A]' :
+                  ''
                 }`}>
                   <div className="flex justify-between items-center">
                     <div className="flex items-center gap-2">
                       <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded border ${
                         m.priority === 'critical' 
-                          ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' 
+                          ? 'bg-[#FFF0F3] text-[#EF476F] border-[#EF476F]/20' 
                           : m.priority === 'high'
-                          ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                          : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                          ? 'bg-[#FFF8EB] text-[#C87D0A] border-[#F4A62A]/25'
+                          : 'bg-[#E8F8F0] text-[#16A36A] border-[#16A36A]/20'
                       }`}>
                         {m.priority} Priority
                       </span>
-                      <span className="text-xxs font-bold text-slate-400">
+                      <span className="text-xxs font-bold text-[#687087]">
                         Brand: {m.brand?.name || 'Main Brand'}
                       </span>
                     </div>
-                    <span className="text-xxs text-slate-400">{new Date(m.publishedAt).toLocaleString()}</span>
+                    <span className="text-xxs text-[#687087]">{new Date(m.publishedAt).toLocaleString()}</span>
                   </div>
 
-                  <p className="text-xs text-slate-100 font-bold leading-relaxed">{m.content}</p>
+                  <p className="text-xs text-[#171A2B] font-bold leading-relaxed">{m.content}</p>
 
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xxs text-slate-350 bg-slate-950 p-3 rounded-lg border border-slate-800">
-                    <p><strong>Platform:</strong> {m.source || 'N/A'}</p>
-                    <p><strong>Author:</strong> {m.author || 'N/A'}</p>
-                    <p><strong>City:</strong> {m.location?.city || 'N/A'}</p>
-                    <p><strong>State:</strong> {m.location?.state || 'N/A'}</p>
-                    <p><strong>Sentiment:</strong> <span className="uppercase">{m.sentiment || 'N/A'}</span></p>
-                    <p><strong>AI Classification:</strong> {m.aiClassification || 'GENUINE'}</p>
-                    <p><strong>Confidence:</strong> {m.aiConfidence ? `${(m.aiConfidence * 100).toFixed(0)}%` : 'N/A'}</p>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xxs text-[#4B5565] bg-[#F8F9FC] p-3 rounded-lg border border-[#E8EAF2]">
+                    <p><strong className="text-[#171A2B]">Platform:</strong> {m.source || 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Author:</strong> {m.author || 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">City:</strong> {m.location?.city || 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">State:</strong> {m.location?.state || 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Sentiment:</strong> <span className="uppercase">{m.sentiment || 'N/A'}</span></p>
+                    <p><strong className="text-[#171A2B]">AI Classification:</strong> {m.aiClassification || 'GENUINE'}</p>
+                    <p><strong className="text-[#171A2B]">Confidence:</strong> {m.aiConfidence ? `${(m.aiConfidence * 100).toFixed(0)}%` : 'N/A'}</p>
                   </div>
 
                   {m.priorityReason && (
-                    <div className="p-2.5 rounded bg-slate-950 text-xxs text-slate-400 border border-slate-800 italic">
-                      <strong>Priority Reason:</strong> {m.priorityReason}
+                    <div className="p-2.5 rounded bg-[#F8F9FC] text-xxs text-[#687087] border border-[#E8EAF2] italic">
+                      <strong className="text-[#171A2B]">Priority Reason:</strong> {m.priorityReason}
                     </div>
                   )}
 
                   <div className="flex justify-end">
                     <button
                       onClick={() => handleGenerateReply(m)}
-                      className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition-all flex items-center gap-1.5"
+                      className="px-3.5 py-1.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       Generate AI Reply
@@ -828,19 +819,17 @@ const IntelligenceModule: React.FC = () => {
         </div>
       )}
 
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          7 & 8. SPAM / FAKE DETAILS & MANUAL CLASSIFICATION TAB
-         ───────────────────────────────────────────────────────────────────────────── */}
+      {/* 7. SPAM / FAKE DETAILS TAB */}
       {activeTab === 'spam' && (
         <div className="space-y-6">
-          <div className="glass-panel p-4 bg-slate-900/40 flex items-center gap-3">
-            <span className="text-xs font-bold text-slate-300">Filter Classification:</span>
+          <div className="glass-panel p-4 flex items-center gap-3">
+            <span className="text-xs font-bold text-[#171A2B]">Filter Classification:</span>
             <select
               value={spamFilter}
               onChange={(e) => setSpamFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 outline-none"
+              className="px-3 py-1.5 rounded-lg bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none"
             >
-              <option value="">All Spam & Potentially Fake</option>
+              <option value="">All Spam &amp; Potentially Fake</option>
               <option value="SPAM">Spam Only</option>
               <option value="POTENTIALLY_FAKE">Potentially Fake Only</option>
               <option value="GENUINE">Genuine Only</option>
@@ -849,57 +838,57 @@ const IntelligenceModule: React.FC = () => {
 
           <div className="space-y-4">
             {spamLoading ? (
-              <div className="py-8 text-center text-xs text-slate-400 font-bold">Loading spam / fake mentions...</div>
+              <div className="py-8 text-center text-xs text-[#687087] font-bold">Loading spam / fake mentions...</div>
             ) : spamMentions.length === 0 ? (
-              <p className="text-xs text-slate-400 italic text-center py-8">No data available yet.</p>
+              <p className="text-xs text-[#687087] italic text-center py-8">No data available yet.</p>
             ) : (
               spamMentions.map((m) => (
-                <div key={m._id} className="glass-panel p-5 bg-slate-900/40 border border-slate-800 space-y-3">
+                <div key={m._id} className="glass-panel p-5 space-y-3">
                   <div className="flex justify-between items-center">
                     <div className="flex items-center gap-2">
-                      <span className="text-xxs font-black uppercase px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                      <span className="text-xxs font-black uppercase px-2 py-0.5 rounded bg-[#FFF0F3] text-[#EF476F] border border-[#EF476F]/20">
                         AI: {m.aiClassification || 'GENUINE'} ({( (m.aiConfidence || 0.9) * 100 ).toFixed(0)}%)
                       </span>
                       {m.userClassification && m.userClassification !== 'UNSET' && (
-                        <span className="text-xxs font-black uppercase px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                        <span className="text-xxs font-black uppercase px-2 py-0.5 rounded bg-[#F1EDFF] text-[#6D4AFF] border border-[#6D4AFF]/20">
                           Manual Override: {m.userClassification}
                         </span>
                       )}
                     </div>
-                    <span className="text-xxs text-slate-400">{new Date(m.publishedAt).toLocaleString()}</span>
+                    <span className="text-xxs text-[#687087]">{new Date(m.publishedAt).toLocaleString()}</span>
                   </div>
 
-                  <p className="text-xs text-slate-100 font-bold leading-relaxed">{m.content}</p>
+                  <p className="text-xs text-[#171A2B] font-bold leading-relaxed">{m.content}</p>
 
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xxs text-slate-350 bg-slate-950 p-3 rounded-lg border border-slate-800">
-                    <p><strong>Platform:</strong> {m.source || 'N/A'}</p>
-                    <p><strong>Author:</strong> {m.author || 'N/A'}</p>
-                    <p><strong>Location:</strong> {m.location?.city ? `${m.location.city}, ${m.location.state}` : 'N/A'}</p>
-                    <p><strong>Priority:</strong> <span className="uppercase">{m.priority || 'N/A'}</span></p>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xxs text-[#4B5565] bg-[#F8F9FC] p-3 rounded-lg border border-[#E8EAF2]">
+                    <p><strong className="text-[#171A2B]">Platform:</strong> {m.source || 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Author:</strong> {m.author || 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Location:</strong> {m.location?.city ? `${m.location.city}, ${m.location.state}` : 'N/A'}</p>
+                    <p><strong className="text-[#171A2B]">Priority:</strong> <span className="uppercase">{m.priority || 'N/A'}</span></p>
                   </div>
 
-                  <p className="text-xxs text-slate-400 italic bg-slate-950 p-2.5 rounded border border-slate-800">
-                    <strong>AI Reason:</strong> {m.aiReason || 'Analyzed by BrandPulse AI'}
+                  <p className="text-xxs text-[#687087] italic bg-[#F8F9FC] p-2.5 rounded border border-[#E8EAF2]">
+                    <strong className="text-[#171A2B]">AI Reason:</strong> {m.aiReason || 'Analyzed by BrandPulse AI'}
                   </p>
 
-                  <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-                    <span className="text-xxs text-slate-400 font-bold uppercase">Manual Override Actions:</span>
+                  <div className="pt-2 border-t border-[#E8EAF2] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xxs text-[#687087] font-bold uppercase">Manual Override Actions:</span>
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => handleUpdateClassification(m._id, 'GENUINE')}
-                        className="px-3 py-1 rounded bg-slate-950 hover:bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 text-xxs font-bold transition-all"
+                        className="px-3 py-1 rounded bg-[#E8F8F0] hover:bg-[#D5F3E4] text-[#16A36A] border border-[#16A36A]/25 text-xxs font-bold transition-all cursor-pointer"
                       >
                         Mark Genuine
                       </button>
                       <button
                         onClick={() => handleUpdateClassification(m._id, 'POTENTIALLY_FAKE')}
-                        className="px-3 py-1 rounded bg-slate-950 hover:bg-amber-600/20 text-amber-400 border border-amber-500/30 text-xxs font-bold transition-all"
+                        className="px-3 py-1 rounded bg-[#FFF8EB] hover:bg-[#FEECC8] text-[#C87D0A] border border-[#F4A62A]/25 text-xxs font-bold transition-all cursor-pointer"
                       >
                         Mark Fake
                       </button>
                       <button
                         onClick={() => handleUpdateClassification(m._id, 'SPAM')}
-                        className="px-3 py-1 rounded bg-slate-950 hover:bg-rose-600/20 text-rose-400 border border-rose-500/30 text-xxs font-bold transition-all"
+                        className="px-3 py-1 rounded bg-[#FFF0F3] hover:bg-[#FFE3EA] text-[#EF476F] border border-[#EF476F]/25 text-xxs font-bold transition-all cursor-pointer"
                       >
                         Mark Spam
                       </button>
@@ -912,39 +901,36 @@ const IntelligenceModule: React.FC = () => {
         </div>
       )}
 
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          9, 10, 11 & 12. REPLY GENERATOR, DISPATCH & RESPONSE STATUS TAB
-         ───────────────────────────────────────────────────────────────────────────── */}
+      {/* 8. REPLY GENERATOR & DISPATCH TAB */}
       {activeTab === 'replies' && (
         <div className="space-y-6">
           
-          {/* Modal / Generator Overlay if active */}
           {selectedMentionForReply && (
-            <div className="glass-panel p-6 bg-slate-900/90 border-indigo-500/40 border space-y-4">
-              <div className="flex justify-between items-center pb-2 border-b border-slate-800">
-                <h3 className="text-sm font-extrabold text-slate-100 flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-indigo-400" />
-                  AI Response Panel & Reply Editor
+            <div className="glass-panel p-6 border-[#6D4AFF]/25 space-y-4">
+              <div className="flex justify-between items-center pb-2 border-b border-[#E8EAF2]">
+                <h3 className="text-sm font-extrabold text-[#171A2B] flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-[#6D4AFF]" />
+                  AI Response Panel &amp; Reply Editor
                 </h3>
-                <button onClick={() => setSelectedMentionForReply(null)} className="text-slate-400 hover:text-slate-200">
+                <button onClick={() => setSelectedMentionForReply(null)} className="text-[#687087] hover:text-[#171A2B] cursor-pointer">
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="p-3 rounded bg-slate-950 text-xs text-slate-300 border border-slate-800">
+              <div className="p-3 rounded bg-[#F8F9FC] text-xs text-[#171A2B] border border-[#E8EAF2]">
                 <strong>Original Mention:</strong> "{selectedMentionForReply.content}"
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-300">Language:</span>
+                  <span className="text-xs font-bold text-[#171A2B]">Language:</span>
                   <select
                     value={replyLanguage}
                     onChange={(e) => {
                       setReplyLanguage(e.target.value);
                       handleGenerateReply(selectedMentionForReply, e.target.value, replyTone);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 outline-none"
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none"
                   >
                     <option value="English">English</option>
                     <option value="Hindi">Hindi</option>
@@ -953,14 +939,14 @@ const IntelligenceModule: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-300">Tone:</span>
+                  <span className="text-xs font-bold text-[#171A2B]">Tone:</span>
                   <select
                     value={replyTone}
                     onChange={(e) => {
                       setReplyTone(e.target.value);
                       handleGenerateReply(selectedMentionForReply, replyLanguage, e.target.value);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 outline-none"
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none"
                   >
                     <option value="professional">Professional</option>
                     <option value="friendly">Friendly / Casual</option>
@@ -973,39 +959,39 @@ const IntelligenceModule: React.FC = () => {
                 <button
                   onClick={() => handleGenerateReply(selectedMentionForReply, replyLanguage, replyTone)}
                   disabled={generatingReply}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs"
+                  className="px-3 py-1.5 rounded-lg bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs cursor-pointer"
                 >
                   {generatingReply ? 'Generating...' : 'Regenerate'}
                 </button>
               </div>
 
               <div className="space-y-1">
-                <label className="text-xxs font-bold text-slate-400 uppercase">Editable AI Suggested Reply:</label>
+                <label className="text-xxs font-bold text-[#687087] uppercase">Editable AI Suggested Reply:</label>
                 <textarea
                   value={generatedReplyText}
                   onChange={(e) => setGeneratedReplyText(e.target.value)}
                   rows={4}
-                  className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full p-3 rounded-xl bg-white border border-[#E8EAF2] text-xs text-[#171A2B] outline-none focus:border-[#6D4AFF]"
                 />
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   onClick={() => handleCopyText(generatedReplyText)}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5"
+                  className="px-3.5 py-1.5 rounded-xl bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#171A2B] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Copy className="h-3.5 w-3.5" />
                   Copy Reply
                 </button>
                 <button
                   onClick={() => handleSendReply('DRAFT')}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs"
+                  className="px-3.5 py-1.5 rounded-xl bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#171A2B] font-bold text-xs cursor-pointer"
                 >
                   Save Draft
                 </button>
                 <button
                   onClick={() => setConfirmSendOpen(true)}
-                  className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md"
+                  className="px-4 py-1.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Send className="h-3.5 w-3.5" />
                   SEND / DISPATCH
@@ -1014,21 +1000,20 @@ const IntelligenceModule: React.FC = () => {
             </div>
           )}
 
-          {/* Send Confirmation Modal */}
           {confirmSendOpen && (
-            <div className="glass-panel p-6 bg-slate-950 border border-rose-500/40 space-y-4">
-              <h4 className="text-sm font-bold text-slate-100">Confirm Reply Dispatch</h4>
-              <p className="text-xs text-slate-300">Are you sure you want to send this reply to the user's platform?</p>
+            <div className="glass-panel p-6 border-[#EF476F]/30 space-y-4">
+              <h4 className="text-sm font-bold text-[#171A2B]">Confirm Reply Dispatch</h4>
+              <p className="text-xs text-[#4B5565]">Are you sure you want to send this reply to the user&apos;s platform?</p>
               <div className="flex justify-end gap-3 pt-2">
                 <button
                   onClick={() => setConfirmSendOpen(false)}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+                  className="px-3.5 py-1.5 rounded-xl bg-white border border-[#E8EAF2] text-[#687087] text-xs font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={() => handleSendReply('SENT')}
-                  className="px-4 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold"
+                  className="px-4 py-1.5 rounded-xl bg-[#6D4AFF] text-white text-xs font-bold cursor-pointer"
                 >
                   Confirm Send
                 </button>
@@ -1036,34 +1021,33 @@ const IntelligenceModule: React.FC = () => {
             </div>
           )}
 
-          {/* Response Management Records */}
-          <div className="glass-panel p-6 bg-slate-900/40 space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-100 flex items-center gap-2">
-              <FileText className="h-4.5 w-4.5 text-indigo-400" />
+          <div className="glass-panel p-6 space-y-4">
+            <h3 className="text-sm font-extrabold text-[#171A2B] flex items-center gap-2">
+              <FileText className="h-4.5 w-4.5 text-[#6D4AFF]" />
               Response Records (DRAFT, APPROVED, SENT, FAILED)
             </h3>
 
             {responsesList.length === 0 ? (
-              <p className="text-xs text-slate-400 italic text-center py-8">No data available yet.</p>
+              <p className="text-xs text-[#687087] italic text-center py-8">No data available yet.</p>
             ) : (
               <div className="space-y-3">
                 {responsesList.map((resItem) => (
-                  <div key={resItem._id} className="glass-panel p-4 bg-slate-950 border border-slate-800 space-y-2">
+                  <div key={resItem._id} className="glass-panel p-4 bg-[#F8F9FC] space-y-2">
                     <div className="flex justify-between items-center text-xs">
                       <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
-                        resItem.status === 'SENT' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' :
-                        resItem.status === 'FAILED' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' :
-                        'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                        resItem.status === 'SENT' ? 'bg-[#E8F8F0] text-[#16A36A] border-[#16A36A]/20' :
+                        resItem.status === 'FAILED' ? 'bg-[#FFF0F3] text-[#EF476F] border-[#EF476F]/20' :
+                        'bg-[#FFF8EB] text-[#C87D0A] border-[#F4A62A]/25'
                       }`}>
                         Status: {resItem.status}
                       </span>
-                      <span className="text-xxs text-slate-400">{new Date(resItem.createdAt).toLocaleString()}</span>
+                      <span className="text-xxs text-[#687087]">{new Date(resItem.createdAt).toLocaleString()}</span>
                     </div>
 
-                    <p className="text-xs text-slate-200 font-medium">{resItem.content}</p>
+                    <p className="text-xs text-[#171A2B] font-medium">{resItem.content}</p>
 
                     {resItem.error && (
-                      <p className="text-xxs text-rose-400 italic bg-rose-500/5 p-2 rounded border border-rose-500/20">
+                      <p className="text-xxs text-[#EF476F] italic bg-[#FFF0F3] p-2 rounded border border-[#EF476F]/20">
                         {resItem.error}
                       </p>
                     )}
@@ -1071,7 +1055,7 @@ const IntelligenceModule: React.FC = () => {
                     <div className="flex justify-end gap-2 pt-1">
                       <button
                         onClick={() => handleCopyText(resItem.content)}
-                        className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 text-xxs font-bold flex items-center gap-1"
+                        className="px-2.5 py-1 rounded bg-white hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#171A2B] text-xxs font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <Copy className="h-3 w-3" />
                         Copy
@@ -1079,7 +1063,7 @@ const IntelligenceModule: React.FC = () => {
                       {resItem.status === 'FAILED' && (
                         <button
                           onClick={() => handleRetryResponse(resItem._id)}
-                          className="px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-400 text-xxs font-bold flex items-center gap-1"
+                          className="px-2.5 py-1 rounded bg-[#F1EDFF] hover:bg-[#E7E0FF] text-[#6D4AFF] text-xxs font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <RotateCcw className="h-3 w-3" />
                           Retry Send

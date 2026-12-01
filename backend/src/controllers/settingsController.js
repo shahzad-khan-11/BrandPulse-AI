@@ -3,6 +3,7 @@ import UserSettings from '../models/UserSettings.js';
 import Brand from '../models/Brand.js';
 import BrandMention from '../models/BrandMention.js';
 import ExecutiveReport from '../models/ExecutiveReport.js';
+import { buildTenantScope } from '../utils/tenantScope.js';
 
 // GET /api/settings
 export const getSettings = async (req, res, next) => {
@@ -77,9 +78,20 @@ export const deleteWorkspace = async (req, res, next) => {
     }
 
     const orgId = req.user.organization;
-    await Brand.deleteMany({ organization: orgId });
-    await BrandMention.deleteMany({ organization: orgId });
-    await ExecutiveReport.deleteMany({ organization: orgId });
+    if (orgId) {
+      await Brand.deleteMany({ organization: orgId });
+      await BrandMention.deleteMany({ organization: orgId });
+      await ExecutiveReport.deleteMany({ organization: orgId });
+    } else {
+      const personalFilter = buildTenantScope(req.user);
+      const personalBrands = await Brand.find(personalFilter).select('_id');
+      const brandIds = personalBrands.map((b) => b._id);
+      if (brandIds.length > 0) {
+        await BrandMention.deleteMany({ brand: { $in: brandIds } });
+      }
+      await Brand.deleteMany(personalFilter);
+      await ExecutiveReport.deleteMany(personalFilter);
+    }
 
     res.json({ success: true, message: 'Workspace data deleted successfully' });
   } catch (error) {

@@ -22,6 +22,11 @@ const organizationSchema = new mongoose.Schema(
       enum: ['free', 'growth', 'enterprise'],
       default: 'free',
     },
+    isPublic: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
   },
   {
     timestamps: true,

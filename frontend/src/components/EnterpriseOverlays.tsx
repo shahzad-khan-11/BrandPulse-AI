@@ -68,12 +68,12 @@ export const EnterpriseDrawer: React.FC<EnterpriseDrawerProps> = ({
     <>
       {/* Backdrop: Fade animation, z-index 45 */}
       <div
-        className="fixed inset-0 z-[45] bg-slate-950/80 backdrop-blur-sm transition-opacity duration-300 animate-fade-in"
+        className="fixed inset-0 z-[45] theme-modal-overlay backdrop-blur-sm transition-opacity duration-300 animate-fade-in"
         onClick={onClose}
       />
       {/* Drawer Container: Slide from right, z-index 50 */}
       <div
-        className="fixed right-0 z-50 bg-[#090d16] border-l border-slate-800/80 shadow-2xl transition-all duration-300 ease-in-out flex flex-col 
+        className="fixed right-0 z-50 theme-modal border-l shadow-2xl transition-all duration-300 ease-in-out flex flex-col 
                    top-16 
                    w-full sm:w-[80%] md:w-[560px] 
                    bottom-0 sm:bottom-[73px]
@@ -81,16 +81,18 @@ export const EnterpriseDrawer: React.FC<EnterpriseDrawerProps> = ({
                    pb-safe animate-slide-in-right"
       >
         {/* Sticky Header */}
-        <div className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 border-b border-slate-800/80 bg-[#090d16]/95 backdrop-blur-md shrink-0">
+        <div className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 border-b border-[#E8EAF2] bg-[#FFFFFF] shrink-0">
           <div className="flex items-center gap-2">
             {icon}
-            <h3 className="text-sm font-black text-slate-100 uppercase tracking-widest">
+            <h3 className="text-sm font-bold text-[#171A2B] uppercase tracking-wider">
               {title}
             </h3>
           </div>
-          <button 
+          <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-slate-200 transition-all cursor-pointer"
+            aria-label="Close drawer"
+            className="p-2 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] text-[#687087] hover:text-[#171A2B] hover:bg-[#F1EDFF] transition-colors cursor-pointer"
           >
             <X className="h-4.5 w-4.5" />
           </button>
@@ -131,25 +133,27 @@ export const EnterpriseModal: React.FC<EnterpriseModalProps> = ({
     <>
       {/* Backdrop: Fade animation, z-index 45 */}
       <div
-        className="fixed inset-0 z-[45] bg-slate-950/80 backdrop-blur-sm transition-opacity duration-300 animate-fade-in"
+        className="fixed inset-0 z-[45] theme-modal-overlay backdrop-blur-sm transition-opacity duration-300 animate-fade-in"
         onClick={onClose}
       />
       {/* Modal Layout Container: Centers modal, bounds inside top-16 / bottom-[73px], z-index 50 */}
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none top-16 bottom-[73px]">
         <div 
-          className={`w-full ${maxWidthClass} bg-[#090d16] border border-slate-800 rounded-3xl shadow-2xl flex flex-col max-h-full pointer-events-auto overflow-hidden animate-scale-up`}
+          className={`w-full ${maxWidthClass} bg-[#FFFFFF] border border-[#E8EAF2] rounded-2xl shadow-2xl flex flex-col max-h-full pointer-events-auto overflow-hidden animate-scale-up`}
         >
           {/* Sticky Header */}
-          <div className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 border-b border-slate-800/80 bg-[#090d16]/95 backdrop-blur-md shrink-0">
+          <div className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 border-b border-[#E8EAF2] bg-[#FFFFFF] shrink-0">
             <div className="flex items-center gap-2">
               {icon}
-              <h3 className="text-sm font-black text-slate-100 uppercase tracking-widest">
+              <h3 className="text-sm font-bold text-[#171A2B] uppercase tracking-wider">
                 {title}
               </h3>
             </div>
-            <button 
+            <button
+              type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-slate-200 transition-all cursor-pointer"
+              aria-label="Close modal"
+              className="p-2 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] text-[#687087] hover:text-[#171A2B] hover:bg-[#F1EDFF] transition-colors cursor-pointer"
             >
               <X className="h-4.5 w-4.5" />
             </button>

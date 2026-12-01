@@ -21,10 +21,7 @@ export const getMentions = async (req, res, next) => {
 
     try {
       // Verify brand ownership scope
-      const brand = await BrandRepository.findOne({
-        _id: brandId,
-        organization: req.user.organization,
-      });
+      const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
       if (!brand) {
         return res.status(404).json({ success: false, message: 'Brand not found' });
       }
@@ -61,10 +58,7 @@ export const createMention = async (req, res, next) => {
 
   try {
     // Verify brand ownership scope
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
@@ -191,10 +185,7 @@ export const getSentimentMetrics = async (req, res, next) => {
 
   try {
     // Verify brand ownership scope
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
@@ -395,10 +386,7 @@ export const syncBrandMentions = async (req, res, next) => {
   const { brandId } = req.params;
 
   try {
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
@@ -558,7 +546,7 @@ export const syncBrandMentions = async (req, res, next) => {
       if (savedMentions.length > 0) {
         await pushNotification({
           userId: req.user._id,
-          organizationId: req.user.organization,
+          organizationId: req.user.organization || null,
           brandId: brand._id,
           title: 'Sync Mentions Completed',
           message: `Successfully synced and analyzed ${savedMentions.length} new mentions for ${brand.name}.`,
@@ -572,7 +560,7 @@ export const syncBrandMentions = async (req, res, next) => {
           if (isHighRisk) {
             await pushNotification({
               userId: req.user._id,
-              organizationId: req.user.organization,
+              organizationId: req.user.organization || null,
               brandId: brand._id,
               title: m.threatAnalysis?.detectedThreats?.length > 0 ? '🚨 Identity Threat Detected' : '🚨 High Risk Mention',
               message: `A sudden increase in negative sentiment has been detected.`,
@@ -610,7 +598,7 @@ export const seedDemoMentions = async (req, res, next) => {
   const { brandId } = req.params;
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const demoSamples = [
@@ -800,7 +788,7 @@ export const getPriorityMentions = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const filter = { brand: brandId, isDeleted: false };
@@ -829,7 +817,7 @@ export const getSpamFakeMentions = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const filter = { brand: brandId, isDeleted: false };
@@ -870,7 +858,7 @@ export const updateClassification = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     mention.userClassification = userClassification;
@@ -908,7 +896,7 @@ export const generateReplies = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     const suggestions = await generateAIReply({
@@ -959,7 +947,7 @@ export const generateMentionReply = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     const suggestions = await generateAIReply({
@@ -1003,7 +991,7 @@ export const selectReply = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     // Store in BrandResponse as GENERATED
@@ -1055,7 +1043,7 @@ export const saveReply = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     let responseDoc;
@@ -1106,7 +1094,7 @@ export const approveReply = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     let responseDoc;
@@ -1171,7 +1159,7 @@ export const dispatchReply = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     let finalStatus = 'FAILED';
@@ -1275,7 +1263,7 @@ export const getMentionResponses = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     const responses = await BrandResponse.find({ mention: mention._id })
@@ -1310,7 +1298,7 @@ export const getResponses = async (req, res, next) => {
     if (brandId) {
       filter.brand = brandId;
     } else {
-      const brands = await BrandRepository.find({ organization: req.user.organization });
+      const brands = await BrandRepository.findForUser(req.user);
       filter.brand = { $in: brands.map(b => b._id) };
     }
 
@@ -1340,7 +1328,7 @@ export const updateResponse = async (req, res, next) => {
     const responseDoc = await BrandResponse.findById(id);
     if (!responseDoc) return res.status(404).json({ success: false, message: 'Response record not found' });
 
-    const brand = await BrandRepository.findOne({ _id: responseDoc.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: responseDoc.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     if (content !== undefined) {
@@ -1366,7 +1354,7 @@ export const retryResponse = async (req, res, next) => {
     const responseDoc = await BrandResponse.findById(id);
     if (!responseDoc) return res.status(404).json({ success: false, message: 'Response record not found' });
 
-    const brand = await BrandRepository.findOne({ _id: responseDoc.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: responseDoc.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     responseDoc.status = 'SIMULATED';
@@ -1394,7 +1382,7 @@ export const createReportCase = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     const reportCase = await ReportCase.create({
@@ -1443,7 +1431,7 @@ export const createRestrictionRecord = async (req, res, next) => {
     const mention = await BrandMentionRepository.findById(id);
     if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
 
-    const brand = await BrandRepository.findOne({ _id: mention.brand, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
     const isDemo = mention.isDemo || !isPlatformConnected;
@@ -1484,7 +1472,7 @@ export const getReportCases = async (req, res, next) => {
     if (brandId) {
       filter.brand = brandId;
     } else {
-      const brands = await BrandRepository.find({ organization: req.user.organization });
+      const brands = await BrandRepository.findForUser(req.user);
       filter.brand = { $in: brands.map(b => b._id) };
     }
 
@@ -1506,7 +1494,7 @@ export const clearDemoData = async (req, res, next) => {
   const { brandId } = req.params;
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const deletedMentions = await BrandMentionRepository.model.deleteMany({ brand: brandId, isDemo: true });

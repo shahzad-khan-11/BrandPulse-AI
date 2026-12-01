@@ -1,5 +1,6 @@
 import BrandRepository from '../repositories/BrandRepository.js';
 import BrandMentionRepository from '../repositories/BrandMentionRepository.js';
+import { buildTenantScope } from '../utils/tenantScope.js';
 import { analyzeRegionalContent } from '../services/aiService.js';
 import { analyzeMentionThreats } from '../services/threatService.js';
 import { resolveLocationForMention } from '../services/locationService.js';
@@ -22,7 +23,7 @@ export const createBrand = async (req, res, next) => {
       industry: industry || 'E-commerce',
       description: description || '',
       website: website || '',
-      organization: req.user.organization,
+      organization: req.user.organization || null,
       createdBy: req.user._id,
       country: country || 'India',
       state: state || 'Delhi',
@@ -33,7 +34,7 @@ export const createBrand = async (req, res, next) => {
     // Create workspace notification
     await pushNotification({
       userId: req.user._id,
-      organizationId: req.user.organization,
+      organizationId: req.user.organization || null,
       brandId: brand._id,
       title: 'Brand Created',
       message: `Brand "${brand.name}" has been successfully added to your workspace.`,
@@ -175,9 +176,7 @@ export const getBrands = async (req, res, next) => {
   const { page, limit, sort, search } = req.query;
 
   try {
-    const filters = {
-      organization: req.user.organization,
-    };
+    const filters = buildTenantScope(req.user);
 
     if (search) {
       filters.name = { $regex: search, $options: 'i' };
@@ -198,10 +197,7 @@ export const getBrands = async (req, res, next) => {
 // @access  Private
 export const getBrandById = async (req, res, next) => {
   try {
-    const brand = await BrandRepository.findOne({
-      _id: req.params.id,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: req.params.id });
 
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
@@ -218,10 +214,7 @@ export const getBrandById = async (req, res, next) => {
 // @access  Private
 export const deleteBrand = async (req, res, next) => {
   try {
-    const brand = await BrandRepository.findOne({
-      _id: req.params.id,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: req.params.id });
 
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
@@ -238,7 +231,7 @@ export const deleteBrand = async (req, res, next) => {
 
     await pushNotification({
       userId: req.user._id,
-      organizationId: req.user.organization,
+      organizationId: req.user.organization || null,
       brandId: brand._id,
       title: 'Brand Deleted',
       message: `Brand "${brand.name}" and associated mentions were successfully deleted.`,
@@ -264,10 +257,7 @@ export const deleteBrand = async (req, res, next) => {
 // @access  Private
 export const updateBrand = async (req, res, next) => {
   try {
-    const brand = await BrandRepository.findOne({
-      _id: req.params.id,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: req.params.id });
 
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
@@ -286,7 +276,7 @@ export const updateBrand = async (req, res, next) => {
 
     await pushNotification({
       userId: req.user._id,
-      organizationId: req.user.organization,
+      organizationId: req.user.organization || null,
       brandId: updatedBrand._id,
       title: 'Brand Updated',
       message: `Brand configuration for "${updatedBrand.name}" has been updated.`,

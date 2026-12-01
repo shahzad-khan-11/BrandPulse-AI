@@ -10,6 +10,7 @@ import {
 } from '../services/reportService.js';
 import { calculateBrandInsights } from '../services/insightService.js';
 import { pushNotification } from '../services/notificationService.js';
+import { buildTenantScope } from '../utils/tenantScope.js';
 import logger from '../config/logger.js';
 
 /**
@@ -25,28 +26,26 @@ export const generateExecutiveReport = async (req, res, next) => {
 
   try {
     // 1. Verify brand ownership scope
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
     // Caching check (Part 2 / Part 4)
     const CACHE_TTL_MS = 10 * 60 * 1000;
-    const cachedReport = await ExecutiveReport.findOne({
-      brand: brandId,
-      organization: req.user.organization,
-      createdAt: { $gte: new Date(Date.now() - CACHE_TTL_MS) }
-    }).sort({ createdAt: -1 });
+    const cachedReport = await ExecutiveReport.findOne(
+      buildTenantScope(req.user, {
+        brand: brandId,
+        createdAt: { $gte: new Date(Date.now() - CACHE_TTL_MS) },
+      })
+    ).sort({ createdAt: -1 });
 
     if (cachedReport) {
       logger.info(`[Report Controller] Cache HIT: returning cached executive report for brand ${brandId}`);
       
       await pushNotification({
         userId: req.user._id,
-        organizationId: req.user.organization,
+        organizationId: req.user.organization || null,
         brandId: brandId,
         title: 'AI Report Retrieved from Cache',
         message: `Retrieved cached report "${cachedReport.name}" (cached within last 10 min).`,
@@ -80,7 +79,7 @@ export const generateExecutiveReport = async (req, res, next) => {
     const report = await ExecutiveReport.create({
       name: name || `${brand.name} Executive Report`,
       brand: brandId,
-      organization: req.user.organization,
+      organization: req.user.organization || null,
       status: 'completed',
       filters: filterParams,
       stats,
@@ -100,7 +99,7 @@ export const generateExecutiveReport = async (req, res, next) => {
     // Generate workspace notification for report generation
     await pushNotification({
       userId: req.user._id,
-      organizationId: req.user.organization,
+      organizationId: req.user.organization || null,
       brandId: brandId,
       title: 'AI Executive Report Generated',
       message: `Executive intelligence report "${report.name}" has been generated successfully.`,
@@ -127,10 +126,7 @@ export const getExecutiveReports = async (req, res, next) => {
   const { brandId } = req.params;
 
   try {
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
@@ -147,10 +143,9 @@ export const getExecutiveReports = async (req, res, next) => {
  */
 export const getExecutiveReportDetails = async (req, res, next) => {
   try {
-    const report = await ExecutiveReport.findOne({
-      _id: req.params.id,
-      organization: req.user.organization
-    });
+    const report = await ExecutiveReport.findOne(
+      buildTenantScope(req.user, { _id: req.params.id })
+    );
 
     if (!report) {
       return res.status(404).json({ success: false, message: 'Report not found' });
@@ -167,10 +162,9 @@ export const getExecutiveReportDetails = async (req, res, next) => {
  */
 export const deleteExecutiveReport = async (req, res, next) => {
   try {
-    const report = await ExecutiveReport.findOne({
-      _id: req.params.id,
-      organization: req.user.organization
-    });
+    const report = await ExecutiveReport.findOne(
+      buildTenantScope(req.user, { _id: req.params.id })
+    );
 
     if (!report) {
       return res.status(404).json({ success: false, message: 'Report not found' });
@@ -196,10 +190,9 @@ export const exportExecutiveReport = async (req, res, next) => {
   const format = (req.query.format || 'pdf').toLowerCase();
 
   try {
-    const report = await ExecutiveReport.findOne({
-      _id: id,
-      organization: req.user.organization
-    }).populate('brand');
+    const report = await ExecutiveReport.findOne(
+      buildTenantScope(req.user, { _id: id })
+    ).populate('brand');
 
     if (!report) {
       return res.status(404).json({ success: false, message: 'Report not found' });
@@ -243,10 +236,9 @@ export const regenerateExecutiveReport = async (req, res, next) => {
   const { id } = req.params;
 
   try {
-    const report = await ExecutiveReport.findOne({
-      _id: id,
-      organization: req.user.organization
-    });
+    const report = await ExecutiveReport.findOne(
+      buildTenantScope(req.user, { _id: id })
+    );
 
     if (!report) {
       return res.status(404).json({ success: false, message: 'Report not found' });

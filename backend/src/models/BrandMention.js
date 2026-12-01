@@ -177,6 +177,11 @@ const brandMentionSchema = new mongoose.Schema(
       default: 'live',
       index: true,
     },
+    isPublic: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
   },
   {
     timestamps: true,

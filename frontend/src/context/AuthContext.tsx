@@ -29,7 +29,7 @@ interface AuthContextType {
   loading: boolean;
   theme: 'light' | 'dark';
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, orgName: string) => Promise<void>;
+  register: (name: string, email: string, password: string, orgName?: string) => Promise<void>;
   logout: () => Promise<void>;
   toggleTheme: () => void;
   updateUser: (userData: User) => void;
@@ -41,18 +41,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('theme');
-    const resolved = (saved as 'light' | 'dark') || 'dark';
-    // Apply immediately to prevent flash of wrong theme
     const root = window.document.documentElement;
-    if (resolved === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    } else {
-      root.classList.remove('dark');
-      root.classList.add('light');
-    }
-    return resolved;
+    root.classList.remove('dark');
+    root.classList.add('light');
+    localStorage.setItem('theme', 'light');
+    return 'light';
   });
 
   // Verify auth on mount
@@ -87,18 +80,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
   }, []);
 
-  // Sync theme to root html element
-  // We set both 'dark' (for Tailwind dark: variants) and 'light' (for CSS variable overrides).
+  // Enforce unified Light SaaS design system on root element
   useEffect(() => {
     const root = window.document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    } else {
-      root.classList.remove('dark');
-      root.classList.add('light');
-    }
-    localStorage.setItem('theme', theme);
+    root.classList.remove('dark');
+    root.classList.add('light');
+    localStorage.setItem('theme', 'light');
   }, [theme]);
 
   // Sync compact layout on mount
@@ -118,11 +105,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       api.get('/settings').then(res => {
         if (res.data?.success) {
           const s = res.data.data.settings;
-          // Apply theme
-          if (s.theme && s.theme !== theme) {
-            setTheme(s.theme);
-          }
-          // Apply compact layout
+          // Maintain unified light theme system across sessions
           const root = window.document.documentElement;
           if (s.compactLayout) {
             root.classList.add('compact-layout');
@@ -139,7 +122,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         console.error('Failed to load user settings on login:', err);
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   const login = async (email: string, password: string) => {
@@ -151,8 +133,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const register = async (name: string, email: string, password: string, orgName: string) => {
-    const res = await api.post('/auth/register', { name, email, password, orgName });
+  const register = async (name: string, email: string, password: string, orgName?: string) => {
+    const trimmedOrgName = orgName?.trim();
+    const payload = {
+      name,
+      email,
+      password,
+      ...(trimmedOrgName ? { orgName: trimmedOrgName } : {}),
+    };
+    const res = await api.post('/auth/register', payload);
     if (res.data.success) {
       localStorage.setItem('token', res.data.accessToken);
       localStorage.setItem('refreshToken', res.data.refreshToken);

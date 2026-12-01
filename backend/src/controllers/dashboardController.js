@@ -6,7 +6,7 @@ import BrandMentionRepository from '../repositories/BrandMentionRepository.js';
 // @access  Private
 export const getDashboardSummary = async (req, res, next) => {
   try {
-    const brands = await BrandRepository.findByOrganization(req.user.organization);
+    const brands = await BrandRepository.findForUser(req.user);
     const brandIds = brands.map(b => b._id);
 
     const totalMentions = await BrandMentionRepository.count({ brand: { $in: brandIds } });

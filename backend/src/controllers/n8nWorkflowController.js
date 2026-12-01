@@ -138,14 +138,16 @@ export const saveReport = async (req, res, next) => {
     // Attempt to assign a default user if createdBy is not provided or invalid
     let creatorId = createdBy;
     if (!creatorId || !mongoose.Types.ObjectId.isValid(creatorId)) {
-      const defaultUser = await User.findOne({ organization: brand.organization });
-      creatorId = defaultUser ? defaultUser._id : new mongoose.Types.ObjectId();
+      const defaultUser = brand.organization
+        ? await User.findOne({ organization: brand.organization })
+        : null;
+      creatorId = defaultUser ? defaultUser._id : brand.createdBy || new mongoose.Types.ObjectId();
     }
 
     const report = await ExecutiveReport.create({
       name: name || `${brand.name} Automated Executive Report`,
       brand: brandId,
-      organization: brand.organization,
+      organization: brand.organization || null,
       status: 'completed',
       filters: filters || {},
       stats,
@@ -289,8 +291,12 @@ export const notifyDashboard = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
-    // Fetch all users in organization to push notification to them
-    const users = await User.find({ organization: brand.organization });
+    // Fetch all users in organization (or brand creator for personal accounts)
+    const users = brand.organization
+      ? await User.find({ organization: brand.organization })
+      : brand.createdBy
+      ? await User.find({ _id: brand.createdBy })
+      : [];
 
     if (users.length === 0) {
       return res.status(404).json({ success: false, message: 'No notification recipients found' });

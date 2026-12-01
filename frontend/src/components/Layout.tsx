@@ -1,8 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   LayoutDashboard,
   Megaphone,
@@ -10,8 +9,6 @@ import {
   FileText,
   Bell,
   LogOut,
-  Sun,
-  Moon,
   Menu,
   X,
   ShieldCheck,
@@ -27,30 +24,76 @@ import {
   AlertOctagon,
   Trash2,
   Check,
-  Shield
+  Shield,
+  Newspaper,
+  Share2,
+  Star,
+  MessageSquare,
+  MapPin,
+  ShieldAlert,
+  ListChecks,
+  Cpu,
+  Flame,
+  Zap,
 } from 'lucide-react';
 import { getUserAvatarUrl, getInitials } from '../utils/avatar';
-import { AIAssistantWidget, AIAssistantPanel } from './AIAssistant';
+import { AIAssistantFab, AIAssistantWidget, AIAssistantPanel } from './AIAssistant';
+import { EASE_OUT_EXPO } from '../lib/motion';
 
-// Notification Helper functions
-const getCategoryIcon = (category: string) => {
+interface NotificationItem {
+  _id: string;
+  title: string;
+  message: string;
+  category?: string;
+  priority?: 'HIGH' | 'MEDIUM' | 'LOW' | string;
+  isRead?: boolean;
+  createdAt: string;
+  actionUrl?: string;
+  metadata?: {
+    brandName?: string;
+    city?: string;
+  };
+}
+
+interface SearchIndexItem {
+  title: string;
+  subtitle?: string;
+  type: 'nav' | 'brand' | 'mention' | 'report';
+  id: string;
+  brandId?: string;
+  category: 'Navigation' | 'Brands' | 'Mentions' | 'Reports';
+}
+
+interface NavItem {
+  id: string;
+  name: string;
+  icon: React.ComponentType<{ className?: string }>;
+  action?: 'copilot' | 'notifications';
+}
+
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+const getCategoryIcon = (category?: string) => {
   switch (category) {
     case 'ai':
-      return <Sparkles className="h-4.5 w-4.5 text-purple-400 shrink-0" />;
+      return <Sparkles className="h-4.5 w-4.5 text-[#6D4AFF] shrink-0" />;
     case 'report':
-      return <FileText className="h-4.5 w-4.5 text-blue-400 shrink-0" />;
+      return <FileText className="h-4.5 w-4.5 text-[#4785F5] shrink-0" />;
     case 'monitoring':
-      return <Activity className="h-4.5 w-4.5 text-emerald-400 shrink-0" />;
+      return <Activity className="h-4.5 w-4.5 text-[#16A36A] shrink-0" />;
     case 'threat':
-      return <AlertOctagon className="h-4.5 w-4.5 text-rose-500 shrink-0 animate-pulse" />;
+      return <AlertOctagon className="h-4.5 w-4.5 text-[#EF476F] shrink-0 animate-pulse" />;
     case 'sentiment':
-      return <Megaphone className="h-4.5 w-4.5 text-amber-400 shrink-0" />;
+      return <Megaphone className="h-4.5 w-4.5 text-[#F4A62A] shrink-0" />;
     case 'workspace':
-      return <Building className="h-4.5 w-4.5 text-indigo-400 shrink-0" />;
+      return <Building className="h-4.5 w-4.5 text-[#6D4AFF] shrink-0" />;
     case 'authentication':
-      return <Shield className="h-4.5 w-4.5 text-cyan-400 shrink-0" />;
+      return <Shield className="h-4.5 w-4.5 text-[#14B8A6] shrink-0" />;
     default:
-      return <Bell className="h-4.5 w-4.5 text-slate-400 shrink-0" />;
+      return <Bell className="h-4.5 w-4.5 text-[#687087] shrink-0" />;
   }
 };
 
@@ -59,16 +102,35 @@ const formatRelativeTime = (dateString: string) => {
   const date = new Date(dateString);
   const diffMs = now.getTime() - date.getTime();
   const diffMins = Math.max(1, Math.floor(diffMs / 60000));
-  
-  if (diffMins < 60) {
-    return `${diffMins}m ago`;
-  }
+
+  if (diffMins < 60) return `${diffMins}m ago`;
   const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) {
-    return `${diffHours}h ago`;
-  }
+  if (diffHours < 24) return `${diffHours}h ago`;
   const diffDays = Math.floor(diffHours / 24);
   return `${diffDays}d ago`;
+};
+
+const TAB_TITLES: Record<string, string> = {
+  dashboard: 'Dashboard Overview',
+  brands: 'My Brands',
+  mentions: 'Unified Mentions',
+  'news-media': 'News & Media Monitoring',
+  'social-listening': 'Social Listening',
+  'reviews-ratings': 'Reviews & Ratings',
+  analytics: 'Analytics & Insights',
+  'customer-voice': 'Customer Voice',
+  'location-intel': 'Location Intelligence',
+  'ai-hub': 'AI Intelligence Hub',
+  'risk-center': 'Risk & Crisis Center',
+  'action-center': 'Action Center',
+  'priority-queue': 'Priority Queue',
+  'viral-issues': 'Viral Issues',
+  reports: 'Executive Reports',
+  admin: 'Admin Panel',
+  'profile-view': 'My Profile',
+  'profile-edit': 'Edit Profile',
+  'profile-password': 'Change Password',
+  'profile-settings': 'Workspace Settings',
 };
 
 interface LayoutProps {
@@ -78,44 +140,110 @@ interface LayoutProps {
 }
 
 const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) => {
-  const { user, logout, theme, toggleTheme } = useAuth();
+  const { user, logout } = useAuth();
+  const shouldReduceMotion = useReducedMotion();
+
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifSearch, setNotifSearch] = useState('');
   const [notifFilter, setNotifFilter] = useState('ALL');
-  const [selectedNotif, setSelectedNotif] = useState<any | null>(null);
+  const [selectedNotif, setSelectedNotif] = useState<NotificationItem | null>(null);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
 
   // Global Search states
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
-  const [searchIndex, setSearchIndex] = useState<any[]>([]);
+  const [searchIndex, setSearchIndex] = useState<SearchIndexItem[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
-  // Filter and search logic for notifications
-  const filteredNotifications = notifications.filter((notif) => {
-    if (notifFilter !== 'ALL' && notif.category !== notifFilter.toLowerCase()) {
-      return false;
-    }
-    if (notifSearch.trim()) {
-      const q = notifSearch.toLowerCase();
-      const matchTitle = notif.title?.toLowerCase().includes(q);
-      const matchMsg = notif.message?.toLowerCase().includes(q);
-      const matchBrand = notif.metadata?.brandName?.toLowerCase().includes(q);
-      const matchCategory = notif.category?.toLowerCase().includes(q);
-      return matchTitle || matchMsg || matchBrand || matchCategory;
-    }
-    return true;
-  });
-
-  // AI Assistant states
+  // AI Copilot states
   const [selectedBrandId, setSelectedBrandId] = useState<string>(() => {
     return localStorage.getItem('active-brand-id') || '';
   });
   const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
+
+  const profileRef = useRef<HTMLDivElement>(null);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    return localStorage.getItem('sidebar-collapsed') === 'true';
+  });
+
+  const navGroups: NavGroup[] = useMemo(() => {
+    const managementItems: NavItem[] = [
+      { id: 'reports', name: 'Reports', icon: FileText },
+      { id: '__open_notifications__', name: 'Notifications', icon: Bell, action: 'notifications' },
+      { id: 'profile-settings', name: 'Settings', icon: Settings },
+    ];
+
+    if (user?.role === 'admin') {
+      managementItems.push({ id: 'admin', name: 'Admin Panel', icon: ShieldCheck });
+    }
+
+    return [
+      {
+        label: 'OVERVIEW',
+        items: [{ id: 'dashboard', name: 'Dashboard', icon: LayoutDashboard }],
+      },
+      {
+        label: 'BRAND INTELLIGENCE',
+        items: [
+          { id: 'brands', name: 'My Brands', icon: Building },
+          { id: 'mentions', name: 'Mentions', icon: Megaphone },
+          { id: 'news-media', name: 'News & Media', icon: Newspaper },
+          { id: 'social-listening', name: 'Social Listening', icon: Share2 },
+          { id: 'reviews-ratings', name: 'Reviews & Ratings', icon: Star },
+        ],
+      },
+      {
+        label: 'ANALYTICS',
+        items: [
+          { id: 'analytics', name: 'Analytics', icon: BarChart3 },
+          { id: 'customer-voice', name: 'Customer Voice', icon: MessageSquare },
+          { id: 'location-intel', name: 'Location Intelligence', icon: MapPin },
+        ],
+      },
+      {
+        label: 'AI INTELLIGENCE',
+        items: [
+          { id: 'ai-hub', name: 'AI Intelligence Hub', icon: Cpu },
+          { id: '__open_copilot__', name: 'AI Copilot', icon: Bot, action: 'copilot' },
+          { id: 'risk-center', name: 'Risk & Crisis Center', icon: ShieldAlert },
+          { id: 'action-center', name: 'Action Center', icon: ListChecks },
+          { id: 'priority-queue', name: 'Priority Queue', icon: Zap },
+          { id: 'viral-issues', name: 'Viral Issues', icon: Flame },
+        ],
+      },
+      {
+        label: 'MANAGEMENT',
+        items: managementItems,
+      },
+    ];
+  }, [user?.role]);
+
+  const navigableItems = useMemo(
+    () => navGroups.flatMap((group) => group.items.filter((item) => !item.action)),
+    [navGroups]
+  );
+
+  const handleNavClick = useCallback(
+    (item: NavItem) => {
+      setIsMobileMenuOpen(false);
+      if (item.action === 'copilot') {
+        setIsAssistantOpen(true);
+        return;
+      }
+      if (item.action === 'notifications') {
+        setShowNotifications((prev) => !prev);
+        return;
+      }
+      setActiveTab(item.id);
+    },
+    [setActiveTab]
+  );
 
   useEffect(() => {
     const fetchBrandsContext = async () => {
@@ -126,7 +254,7 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
           return;
         }
         const brandsRes = await api.get('/brands');
-        const loadedBrands = brandsRes.data.data || [];
+        const loadedBrands: Array<{ _id: string }> = brandsRes.data.data || [];
         if (loadedBrands.length > 0) {
           setSelectedBrandId(loadedBrands[0]._id);
           localStorage.setItem('active-brand-id', loadedBrands[0]._id);
@@ -139,41 +267,29 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
   }, []);
 
   useEffect(() => {
-    const handleBrandChange = (e: any) => {
-      if (e.detail) {
-        setSelectedBrandId(e.detail);
+    const handleBrandChange = (e: Event) => {
+      const customEvent = e as CustomEvent<string>;
+      if (customEvent.detail) {
+        setSelectedBrandId(customEvent.detail);
       }
     };
     window.addEventListener('brand-changed', handleBrandChange);
-    return () => {
-      window.removeEventListener('brand-changed', handleBrandChange);
-    };
+    return () => window.removeEventListener('brand-changed', handleBrandChange);
   }, []);
-
-  const profileRef = useRef<HTMLDivElement>(null);
-  const notificationsRef = useRef<HTMLDivElement>(null);
-
-  // Load and save collapsed sidebar state to localStorage
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
-    const saved = localStorage.getItem('sidebar-collapsed');
-    return saved === 'true';
-  });
 
   useEffect(() => {
     localStorage.setItem('sidebar-collapsed', String(isCollapsed));
   }, [isCollapsed]);
 
   useEffect(() => {
-    const handleToggleCollapse = (e: CustomEvent<boolean>) => {
-      setIsCollapsed(e.detail);
+    const handleToggleCollapse = (e: Event) => {
+      const customEvent = e as CustomEvent<boolean>;
+      setIsCollapsed(Boolean(customEvent.detail));
     };
-    window.addEventListener('sync-sidebar-collapse' as any, handleToggleCollapse as any);
-    return () => {
-      window.removeEventListener('sync-sidebar-collapse' as any, handleToggleCollapse as any);
-    };
+    window.addEventListener('sync-sidebar-collapse', handleToggleCollapse);
+    return () => window.removeEventListener('sync-sidebar-collapse', handleToggleCollapse);
   }, []);
 
-  // Dropdown dismissals (click outside & ESC key)
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
@@ -193,20 +309,17 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
 
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
-
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
-  // Close dropdowns when activeTab changes
   useEffect(() => {
     setShowProfileDropdown(false);
     setShowNotifications(false);
   }, [activeTab]);
 
-  // Load recent searches from localStorage
   useEffect(() => {
     const saved = localStorage.getItem('recent-searches');
     if (saved) {
@@ -218,7 +331,6 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
     }
   }, []);
 
-  // Listen for Ctrl+K / Cmd+K hotkey shortcut
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -230,85 +342,91 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
     return () => window.removeEventListener('keydown', handleGlobalKey);
   }, []);
 
-  // Dynamically index workspace brands, mentions, and reports on search open
   useEffect(() => {
     if (!isSearchOpen) return;
 
     const buildSearchIndex = async () => {
       setIsSearching(true);
       try {
-        const index: any[] = [];
+        const index: SearchIndexItem[] = [];
 
-        // 1. Navigation items
-        navItems.forEach(item => {
+        navigableItems.forEach((item) => {
           index.push({
             title: `Go to ${item.name}`,
-            subtitle: `Navigate directly to ${item.name} control panel`,
+            subtitle: `Open ${item.name} workspace`,
             type: 'nav',
             id: item.id,
-            category: 'Navigation'
+            category: 'Navigation',
           });
         });
 
-        // 2. Fetch Brands
         const brandsRes = await api.get('/brands');
-        const loadedBrands = brandsRes.data.data || [];
-        loadedBrands.forEach((b: any) => {
+        const loadedBrands: Array<{ _id: string; name: string; keywords: string[] }> =
+          brandsRes.data.data || [];
+        loadedBrands.forEach((b) => {
           index.push({
             title: b.name,
-            subtitle: `Brand Workspace keywords: ${b.keywords.join(', ')}`,
+            subtitle: `Brand keywords: ${(b.keywords || []).join(', ')}`,
             type: 'brand',
             id: b._id,
-            category: 'Brands'
+            category: 'Brands',
           });
         });
 
-        // 3. Fetch Mentions & Reports for each brand
         await Promise.all(
-          loadedBrands.map(async (b: any) => {
-            // Mentions
+          loadedBrands.map(async (b) => {
             try {
               const mentionsRes = await api.get(`/mentions/brand/${b._id}?limit=40`);
-              const mentionsList = mentionsRes.data.data || [];
-              mentionsList.forEach((m: any) => {
+              const mentionsList: Array<{
+                _id: string;
+                author: string;
+                source: string;
+                content: string;
+              }> = mentionsRes.data.data || [];
+              mentionsList.forEach((m) => {
                 index.push({
                   title: `${m.author} on ${m.source}`,
                   subtitle: m.content,
                   type: 'mention',
                   brandId: b._id,
                   id: m._id,
-                  category: 'Mentions'
+                  category: 'Mentions',
                 });
               });
             } catch (err) {
               console.error(`Failed to fetch mentions for brand ${b.name}`, err);
             }
 
-            // Reports
             try {
-              const execReportsRes = await api.get(`/executive-reports/brand/${b._id}`).catch(() => ({ data: { data: [] } }));
-              const execReports = execReportsRes.data.data || [];
-              execReports.forEach((r: any) => {
+              const execReportsRes = await api
+                .get(`/executive-reports/brand/${b._id}`)
+                .catch(() => ({ data: { data: [] } }));
+              const execReports: Array<{ _id: string; name: string; createdAt: string }> =
+                execReportsRes.data.data || [];
+              execReports.forEach((r) => {
                 index.push({
                   title: r.name,
-                  subtitle: `AI Executive Report generated on ${new Date(r.createdAt).toLocaleDateString()}`,
+                  subtitle: `AI Executive Report • ${new Date(r.createdAt).toLocaleDateString()}`,
                   type: 'report',
                   brandId: b._id,
                   id: r._id,
-                  category: 'Reports'
+                  category: 'Reports',
                 });
               });
 
-              const manualReportsRes = await api.get(`/reports/brand/${b._id}`).catch(() => ({ data: { data: [] } }));
-              const manualReports = manualReportsRes.data.data || [];
-              manualReports.forEach((r: any) => {
+              const manualReportsRes = await api
+                .get(`/reports/brand/${b._id}`)
+                .catch(() => ({ data: { data: [] } }));
+              const manualReports: Array<{ _id: string; name: string; summary: string }> =
+                manualReportsRes.data.data || [];
+              manualReports.forEach((r) => {
                 index.push({
                   title: r.name,
-                  subtitle: `Manual Upload PDF Summary: ${r.summary}`,
+                  subtitle: `Report Summary: ${r.summary}`,
                   type: 'report',
                   brandId: b._id,
                   id: r._id,
-                  category: 'Reports'
+                  category: 'Reports',
                 });
               });
             } catch (err) {
@@ -326,35 +444,32 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
     };
 
     buildSearchIndex();
-  }, [isSearchOpen]);
+  }, [isSearchOpen, navigableItems]);
 
-  // Fetch user notifications (Unread count updates automatically, loaded newest first)
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
       const res = await api.get('/notifications');
       if (res.data.success) {
-        setNotifications(res.data.data);
+        setNotifications(res.data.data || []);
         setUnreadCount(res.data.unreadCount || 0);
       }
     } catch (err) {
       console.error('Error fetching notifications:', err);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000); // refresh every 30 seconds
-
+    const interval = setInterval(fetchNotifications, 30000);
     const handleRefetch = () => {
       fetchNotifications();
     };
     window.addEventListener('refetch-notifications', handleRefetch);
-
     return () => {
       clearInterval(interval);
       window.removeEventListener('refetch-notifications', handleRefetch);
     };
-  }, []);
+  }, [fetchNotifications]);
 
   const markAllNotificationsAsRead = async () => {
     try {
@@ -392,19 +507,22 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
     }
   };
 
-  const navItems = [
-    { id: 'dashboard', name: 'Dashboard', icon: LayoutDashboard },
-    { id: 'brands', name: 'Brands', icon: Building },
-    { id: 'mentions', name: 'Mentions', icon: Megaphone },
-    { id: 'analytics', name: 'Analytics', icon: BarChart3 },
-    { id: 'reports', name: 'Reports', icon: FileText },
-  ];
+  const filteredNotifications = notifications.filter((notif) => {
+    if (notifFilter !== 'ALL' && notif.category !== notifFilter.toLowerCase()) {
+      return false;
+    }
+    if (notifSearch.trim()) {
+      const q = notifSearch.toLowerCase();
+      return (
+        notif.title?.toLowerCase().includes(q) ||
+        notif.message?.toLowerCase().includes(q) ||
+        notif.metadata?.brandName?.toLowerCase().includes(q) ||
+        notif.category?.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
 
-  if (user?.role === 'admin') {
-    navItems.push({ id: 'admin', name: 'Admin Panel', icon: ShieldCheck });
-  }
-
-  // Helper for user professional role display
   const getProfessionalRole = (role: string | undefined) => {
     if (role === 'admin') return 'Brand Intelligence Manager';
     return 'Brand Intelligence Analyst';
@@ -412,27 +530,27 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
 
   const avatarUrl = getUserAvatarUrl(user);
 
-  const filteredResults = searchQuery.trim() === "" 
-    ? [] 
-    : searchIndex.filter(item => {
-        const q = searchQuery.toLowerCase();
-        return (
-          item.title.toLowerCase().includes(q) ||
-          (item.subtitle && item.subtitle.toLowerCase().includes(q))
-        );
-      });
+  const filteredResults =
+    searchQuery.trim() === ''
+      ? []
+      : searchIndex.filter((item) => {
+          const q = searchQuery.toLowerCase();
+          return (
+            item.title.toLowerCase().includes(q) ||
+            (item.subtitle && item.subtitle.toLowerCase().includes(q))
+          );
+        });
 
   const handleNavigation = (tabId: string) => {
     setActiveTab(tabId);
     setIsSearchOpen(false);
-    setSearchQuery("");
+    setSearchQuery('');
   };
 
-  const handleResultClick = (item: any) => {
-    // Add to recent searches
+  const handleResultClick = (item: SearchIndexItem) => {
     const cleanQuery = searchQuery.trim();
     if (cleanQuery) {
-      const updated = [cleanQuery, ...recentSearches.filter(s => s !== cleanQuery)].slice(0, 5);
+      const updated = [cleanQuery, ...recentSearches.filter((s) => s !== cleanQuery)].slice(0, 5);
       setRecentSearches(updated);
       localStorage.setItem('recent-searches', JSON.stringify(updated));
     }
@@ -446,217 +564,214 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
     } else if (item.type === 'report') {
       setActiveTab('reports');
     }
-    
+
     setIsSearchOpen(false);
-    setSearchQuery("");
+    setSearchQuery('');
   };
 
   return (
-    <div className="h-screen app-root text-slate-100 dark:text-slate-100 flex overflow-hidden font-sans transition-colors duration-300 relative">
-      {/* Background gradients */}
-      <div className="absolute top-0 right-0 w-[600px] h-[600px] rounded-full bg-indigo-500/5 dark:bg-indigo-600/[0.03] blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-0 left-0 w-[600px] h-[600px] rounded-full bg-purple-500/5 dark:bg-purple-600/[0.03] blur-[140px] pointer-events-none" />
-
+    <div className="h-screen bg-[#F8F9FC] text-[#171A2B] flex overflow-hidden font-sans relative">
       {/* Desktop Sidebar */}
-      <motion.aside 
-        animate={{ width: isCollapsed ? 80 : 256 }}
-        transition={{ type: "tween", ease: "easeInOut", duration: 0.3 }}
-        className="hidden md:flex flex-col shrink-0 theme-sidebar backdrop-blur-2xl relative z-30 overflow-hidden border-r"
+      <motion.aside
+        animate={{ width: isCollapsed ? 80 : 264 }}
+        transition={
+          shouldReduceMotion ? { duration: 0 } : { duration: 0.25, ease: EASE_OUT_EXPO }
+        }
+        className="hidden md:flex flex-col shrink-0 bg-[#FFFFFF] border-r border-[#E8EAF2] relative z-30 overflow-hidden"
       >
-        {/* Sidebar Header Logo */}
-        <div className={`py-4 flex items-center border-b border-slate-200/60 dark:border-slate-800/50 h-16 overflow-hidden relative ${
-          isCollapsed ? 'justify-center px-0' : 'pl-5 pr-3.5 justify-between'
-        }`}>
+        {/* Sidebar Header */}
+        <div
+          className={`h-16 flex items-center border-b border-[#E8EAF2] shrink-0 ${
+            isCollapsed ? 'justify-center px-0' : 'pl-5 pr-3.5 justify-between'
+          }`}
+        >
           {!isCollapsed ? (
             <>
               <button
+                type="button"
                 onClick={() => setActiveTab('dashboard')}
-                className="flex items-center gap-3 cursor-pointer hover:opacity-90 active:scale-[0.98] transition-all text-left focus:outline-none min-w-0"
-                title="Navigate to Dashboard"
+                className="flex items-center gap-3 cursor-pointer hover:opacity-90 transition-opacity text-left focus:outline-none min-w-0"
               >
-                <div className="h-9 w-9 shrink-0 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-600 flex items-center justify-center text-white font-black text-lg shadow-md border border-indigo-400/20">
-                  B
+                <div className="h-9 w-9 shrink-0 rounded-xl bg-[#6D4AFF] flex items-center justify-center text-white shadow-[0_3px_10px_rgba(109,74,255,0.28)]">
+                  <Activity className="h-4.5 w-4.5" />
                 </div>
                 <div className="flex flex-col truncate">
-                  <h1 className="font-extrabold text-sm tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5 leading-none">
-                    BrandPulse <span className="text-[9px] bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-1 py-0.5 rounded font-black tracking-widest uppercase">AI</span>
+                  <h1 className="font-display font-extrabold text-sm tracking-tight text-[#171A2B] flex items-center gap-1.5 leading-none">
+                    BrandPulse
+                    <span className="text-[9px] bg-[#F1EDFF] text-[#6D4AFF] border border-[#DCD2FF] px-1.5 py-0.5 rounded font-bold tracking-wider uppercase">
+                      AI
+                    </span>
                   </h1>
-                  <p className="text-[9px] text-slate-400 dark:text-slate-500 font-extrabold uppercase tracking-widest leading-none mt-1">Enterprise SaaS</p>
+                  <p className="text-[9px] text-[#687087] font-semibold uppercase tracking-wider leading-none mt-1">
+                    Brand Intelligence
+                  </p>
                 </div>
               </button>
-              
-              {/* Desktop Circular Glass Collapse Toggle (◀) */}
-              <motion.button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsCollapsed(!isCollapsed);
-                }}
-                whileHover={{ scale: 1.15 }}
-                whileTap={{ scale: 0.9 }}
-                className="h-6 w-6 hidden md:flex items-center justify-center rounded-full bg-white/40 dark:bg-slate-950/40 border border-slate-200/20 dark:border-slate-800/40 backdrop-blur-sm text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white shadow-sm hover:shadow-[0_0_10px_rgba(99,102,241,0.25)] transition-all cursor-pointer focus:outline-none shrink-0"
+
+              <button
+                type="button"
+                onClick={() => setIsCollapsed(true)}
+                className="h-7 w-7 flex items-center justify-center rounded-lg bg-[#F8F9FC] border border-[#E8EAF2] text-[#687087] hover:text-[#171A2B] hover:bg-[#F1EDFF] transition-colors cursor-pointer shrink-0"
                 title="Collapse Sidebar"
+                aria-label="Collapse Sidebar"
               >
-                <motion.span
-                  animate={{ rotate: 0 }}
-                  className="text-[9px] font-black leading-none flex items-center justify-center animate-fade-in"
-                >
-                  ◀
-                </motion.span>
-              </motion.button>
+                <span className="text-[10px] font-bold">◀</span>
+              </button>
             </>
           ) : (
-            /* Collapsed State: Show centered expand arrow (▶) */
-            <motion.button
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsCollapsed(!isCollapsed);
-              }}
-              whileHover={{ scale: 1.15 }}
-              whileTap={{ scale: 0.9 }}
-              className="h-7 w-7 flex items-center justify-center rounded-full bg-white/40 dark:bg-slate-950/40 border border-slate-200/20 dark:border-slate-800/40 backdrop-blur-sm text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white shadow-sm hover:shadow-[0_0_10px_rgba(99,102,241,0.25)] transition-all cursor-pointer focus:outline-none"
+            <button
+              type="button"
+              onClick={() => setIsCollapsed(false)}
+              className="h-8 w-8 flex items-center justify-center rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] text-[#687087] hover:text-[#171A2B] hover:bg-[#F1EDFF] transition-colors cursor-pointer"
               title="Expand Sidebar"
+              aria-label="Expand Sidebar"
             >
-              <motion.span
-                animate={{ rotate: 180 }}
-                className="text-[9px] font-black leading-none flex items-center justify-center animate-fade-in"
-              >
-                ◀
-              </motion.span>
-            </motion.button>
+              <span className="text-[10px] font-bold">▶</span>
+            </button>
           )}
         </div>
 
-        {/* Navigation Items */}
-        <nav className="flex-1 px-3 py-6 space-y-2 overflow-y-auto overflow-x-hidden">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <div key={item.id} className="relative flex items-center group">
-                <button
-                  onClick={() => setActiveTab(item.id)}
-                  title={isCollapsed ? item.name : undefined}
-                  className={`w-full flex items-center rounded-xl font-bold text-xs uppercase tracking-wider transition-all duration-300 relative cursor-pointer pl-5 py-3 pr-4 ${
-                    isActive
-                      ? 'bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 text-white shadow-lg shadow-indigo-600/20 border border-indigo-500/20'
-                      : 'text-slate-400 hover:bg-slate-200/40 dark:hover:bg-slate-800/30 hover:text-slate-800 dark:hover:text-white border border-transparent'
-                  }`}
-                >
-                  {/* Active Indicator Strip */}
-                  {isActive && (
-                    <span className="absolute left-0 top-2.5 bottom-2.5 w-1 bg-indigo-400 rounded-r shadow-[0_0_10px_#6366f1]" />
-                  )}
-                  
-                  <Icon className={`h-5 w-5 shrink-0 transition-transform duration-300 group-hover:scale-105 ${isActive ? 'text-white' : 'text-slate-400 dark:text-slate-500 group-hover:text-indigo-400'}`} />
-                  <AnimatePresence initial={false}>
-                    {!isCollapsed && (
-                      <motion.span
-                        initial={{ opacity: 0, width: 0 }}
-                        animate={{ opacity: 1, width: "auto" }}
-                        exit={{ opacity: 0, width: 0 }}
-                        transition={{ duration: 0.2, ease: "easeInOut" }}
-                        className="truncate tracking-widest text-[10px] ml-3.5 block"
-                      >
-                        {item.name}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </button>
+        {/* Grouped Navigation */}
+        <nav
+          aria-label="Dashboard navigation"
+          className="flex-1 px-3 py-4 space-y-5 overflow-y-auto overflow-x-hidden"
+        >
+          {navGroups.map((group) => (
+            <div key={group.label} className="space-y-1.5">
+              {!isCollapsed && (
+                <p className="px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-[#8E95AA]">
+                  {group.label}
+                </p>
+              )}
+
+              <div className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  const showBadge = item.action === 'notifications' && unreadCount > 0;
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNavClick(item)}
+                      title={isCollapsed ? item.name : undefined}
+                      className={`w-full flex items-center rounded-xl font-semibold text-xs transition-colors duration-150 relative cursor-pointer ${
+                        isCollapsed ? 'justify-center px-2 py-2.5' : 'px-3.5 py-2.5 gap-3'
+                      } ${
+                        isActive
+                          ? 'bg-[#6D4AFF] text-white shadow-[0_3px_10px_rgba(109,74,255,0.25)]'
+                          : 'text-[#687087] hover:text-[#171A2B] hover:bg-[#F8F9FC]'
+                      }`}
+                    >
+                      <Icon
+                        className={`h-4.5 w-4.5 shrink-0 ${
+                          isActive ? 'text-white' : 'text-[#687087]'
+                        }`}
+                      />
+                      {!isCollapsed && <span className="truncate flex-1 text-left">{item.name}</span>}
+                      {!isCollapsed && showBadge && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#EF476F] text-white text-[9px] font-bold">
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
-            );
-          })}
+            </div>
+          ))}
         </nav>
 
-        {/* AI Assistant Sidebar Widget */}
+        {/* Sidebar AI Copilot Widget */}
         {!isCollapsed ? (
           <AIAssistantWidget onOpen={() => setIsAssistantOpen(true)} />
         ) : (
-          <div className="flex justify-center p-3 mt-auto mb-3 shrink-0">
+          <div className="flex justify-center p-3 mt-auto mb-2 shrink-0">
             <button
+              type="button"
               onClick={() => setIsAssistantOpen(true)}
-              className="h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-950/40 via-purple-950/10 to-slate-900 border border-indigo-900/35 hover:border-indigo-500/50 text-indigo-400 flex items-center justify-center shadow-md cursor-pointer transition-all hover:scale-105"
-              title="Open AI Assistant"
+              className="h-10 w-10 rounded-xl bg-[#6D4AFF] hover:bg-[#5B38F0] text-white flex items-center justify-center shadow-[0_3px_10px_rgba(109,74,255,0.28)] cursor-pointer transition-colors"
+              title="Open AI Copilot"
+              aria-label="Open AI Copilot"
             >
-              <Bot className="h-5 w-5 animate-pulse" />
+              <Bot className="h-5 w-5" />
             </button>
           </div>
         )}
-
       </motion.aside>
 
-      {/* Main Container Wrapper */}
+      {/* Main Content Wrapper */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative z-25">
-        
-        {/* Topbar Navigation */}
-        <header className="sticky top-0 z-40 theme-navbar backdrop-blur-xl border-b px-8 h-16 flex items-center justify-between transition-colors duration-300 shadow-[0_2px_15px_-3px_rgba(0,0,0,0.05),0_4px_6px_-2px_rgba(0,0,0,0.02)] shrink-0">
-          
-          {/* Topbar Left */}
-          <div className="flex items-center gap-4 flex-1">
-            {/* Mobile Menu Button */}
+        {/* Top Navbar */}
+        <header className="sticky top-0 z-40 bg-[#FFFFFF]/95 backdrop-blur-md border-b border-[#E8EAF2] px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             <button
+              type="button"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-slate-200/60 dark:border-slate-800/65 transition-all text-slate-400 md:hidden cursor-pointer"
+              aria-label="Toggle mobile menu"
+              className="p-2 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] text-[#171A2B] md:hidden cursor-pointer"
             >
               <Menu className="h-5 w-5" />
             </button>
 
-            {/* Breadcrumb Workspace Title */}
-            <div className="hidden sm:block">
-              <h2 className="text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 flex items-center gap-2">
-                <span className="hover:text-indigo-500 dark:hover:text-indigo-400 transition-colors cursor-pointer">BrandPulse</span>
-                <span className="text-slate-300 dark:text-slate-700">/</span>
-                <span className="text-indigo-600 dark:text-indigo-400 bg-indigo-500/8 px-2.5 py-1 rounded-lg border border-indigo-500/15 shadow-sm capitalize">
-                  {activeTab === 'dashboard' ? 'Overview' : activeTab.replace('-', ' ')}
-                </span>
-              </h2>
+            {/* Breadcrumbs */}
+            <div className="hidden sm:flex items-center gap-2 text-xs font-semibold min-w-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('dashboard')}
+                className="hidden lg:inline shrink-0 text-[#687087] hover:text-[#6D4AFF] transition-colors cursor-pointer"
+              >
+                BrandPulse AI
+              </button>
+              <span className="hidden lg:inline text-[#CBD1E1]">/</span>
+              <span className="px-2.5 py-1 rounded-lg bg-[#F1EDFF] text-[#6D4AFF] border border-[#DCD2FF] font-bold truncate max-w-[170px] xl:max-w-none">
+                {TAB_TITLES[activeTab] || activeTab.replace('-', ' ')}
+              </span>
             </div>
 
-            {/* Premium Global Search Trigger */}
+            {/* Global Search Trigger */}
             <button
+              type="button"
               onClick={() => setIsSearchOpen(true)}
-              className="hidden lg:flex items-center justify-between w-64 pl-3.5 pr-2.5 py-2 rounded-xl bg-slate-100/50 dark:bg-slate-900/30 hover:bg-slate-100 dark:hover:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 hover:border-indigo-500/30 text-xs text-slate-450 dark:text-slate-500 transition-all duration-300 shadow-inner group cursor-pointer focus:outline-none"
+              className="hidden lg:flex items-center justify-between w-64 xl:w-72 pl-3.5 pr-2.5 py-2 rounded-xl bg-[#F8F9FC] hover:bg-[#F1EDFF]/50 border border-[#E8EAF2] hover:border-[#DCD2FF] text-xs text-[#687087] transition-colors cursor-pointer"
             >
-              <div className="flex items-center gap-2">
-                <Search className="h-4 w-4 text-slate-400 dark:text-slate-500 group-hover:text-indigo-500 transition-colors" />
-                <span className="font-semibold text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors">Search...</span>
-              </div>
-              <span className="text-[9px] font-black tracking-widest uppercase bg-slate-250 dark:bg-slate-950 px-2 py-0.5 rounded border border-slate-800/80 text-slate-500 dark:text-slate-450 shadow-sm leading-none flex items-center justify-center">
+              <span className="flex items-center gap-2">
+                <Search className="h-4 w-4 text-[#6D4AFF]" />
+                <span>Search brands, mentions, reports...</span>
+              </span>
+              <span className="text-[10px] font-bold bg-[#FFFFFF] px-2 py-0.5 rounded border border-[#E8EAF2] text-[#687087]">
                 ⌘K
               </span>
             </button>
           </div>
 
-          {/* Topbar Right */}
-          <div className="flex items-center gap-3">
-            
-            {/* Theme Toggle */}
-            <motion.button
-              onClick={toggleTheme}
-              whileHover={{ scale: 1.05, rotate: 15 }}
-              whileTap={{ scale: 0.95 }}
-              className="p-2 rounded-xl bg-slate-100/40 dark:bg-slate-900/30 hover:bg-slate-100/80 dark:hover:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/50 hover:border-slate-300 dark:hover:border-slate-750 text-slate-400 hover:text-slate-800 dark:hover:text-white transition-all shadow-sm cursor-pointer"
-              title="Toggle Theme"
+          {/* Right Controls */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Compact Search Trigger (< lg) */}
+            <button
+              type="button"
+              onClick={() => setIsSearchOpen(true)}
+              aria-label="Open global search"
+              className="lg:hidden p-2.5 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] hover:border-[#DCD2FF] text-[#171A2B] transition-colors cursor-pointer"
             >
-              {theme === 'dark' ? (
-                <Sun className="h-4.5 w-4.5 text-amber-400 animate-pulse-slow" />
-              ) : (
-                <Moon className="h-4.5 w-4.5 text-indigo-500" />
-              )}
-            </motion.button>
+              <Search className="h-4 w-4 text-[#6D4AFF]" />
+            </button>
 
-            {/* Notifications Panel */}
+            {/* Notifications Dropdown */}
             <div className="relative" ref={notificationsRef}>
               <motion.button
-                onClick={() => {
-                  setShowNotifications(!showNotifications);
-                }}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                className="p-2 rounded-xl bg-slate-100/40 dark:bg-slate-900/30 hover:bg-slate-100/80 dark:hover:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/50 hover:border-slate-300 dark:hover:border-slate-750 text-slate-500 dark:text-slate-450 hover:text-slate-800 dark:hover:text-white transition-all relative shadow-sm cursor-pointer animate-fade-in"
+                type="button"
+                onClick={() => setShowNotifications(!showNotifications)}
+                whileHover={shouldReduceMotion ? undefined : { scale: 1.04 }}
+                whileTap={shouldReduceMotion ? undefined : { scale: 0.96 }}
+                className="p-2.5 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] hover:border-[#DCD2FF] text-[#687087] hover:text-[#171A2B] transition-colors relative cursor-pointer"
+                title="Notifications"
+                aria-label="Notifications"
               >
-                <Bell className="h-4.5 w-4.5 text-slate-400 hover:text-indigo-500 dark:hover:text-indigo-400 transition-colors" />
+                <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[8px] font-black text-white border border-slate-950 dark:border-[#070a13] shadow-[0_2px_8px_rgba(225,29,72,0.5)]">
+                  <span className="absolute -top-1 -right-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#EF476F] px-1 text-[9px] font-bold text-white border border-[#FFFFFF]">
                     {unreadCount > 99 ? '99+' : unreadCount}
                   </span>
                 )}
@@ -664,55 +779,57 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
 
               <AnimatePresence>
                 {showNotifications && (
-                  <motion.div 
-                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute right-0 mt-3 w-96 theme-dropdown backdrop-blur-2xl rounded-2xl z-[9999] overflow-hidden py-2"
+                  <motion.div
+                    initial={shouldReduceMotion ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
+                    animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }}
+                    exit={shouldReduceMotion ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
+                    transition={{ duration: 0.16 }}
+                    className="absolute right-0 mt-3 w-80 sm:w-96 bg-[#FFFFFF] border border-[#E8EAF2] shadow-xl rounded-2xl z-[9999] overflow-hidden py-2"
                   >
-                    <div className="px-4 py-3 border-b flex justify-between items-center bg-slate-950/10 dark:bg-slate-950/20" style={{ borderColor: 'var(--color-border)' }}>
-                      <h4 className="font-extrabold text-[11px] uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                        <Bell className="h-3.5 w-3.5 text-indigo-400" /> Notifications Log
+                    <div className="px-4 py-3 border-b border-[#E8EAF2] flex justify-between items-center">
+                      <h4 className="font-bold text-xs uppercase tracking-wider text-[#171A2B] flex items-center gap-1.5">
+                        <Bell className="h-3.5 w-3.5 text-[#6D4AFF]" /> Notifications
                       </h4>
-                      <div className="flex gap-2">
+                      <div className="flex gap-2.5">
                         {unreadCount > 0 && (
-                          <button 
+                          <button
+                            type="button"
                             onClick={markAllNotificationsAsRead}
-                            className="text-[9px] uppercase tracking-widest text-indigo-400 hover:text-indigo-300 font-extrabold cursor-pointer"
+                            className="text-[10px] uppercase tracking-wider text-[#6D4AFF] hover:underline font-bold cursor-pointer"
                           >
                             Mark All Read
                           </button>
                         )}
                         {notifications.length > 0 && (
-                          <button 
+                          <button
+                            type="button"
                             onClick={clearAllNotifications}
-                            className="text-[9px] uppercase tracking-widest text-rose-400 hover:text-rose-300 font-extrabold cursor-pointer"
+                            className="text-[10px] uppercase tracking-wider text-[#EF476F] hover:underline font-bold cursor-pointer"
                           >
                             Clear All
                           </button>
                         )}
                       </div>
                     </div>
-                    {/* Search & Filter Row */}
-                    <div className="px-4 py-2 space-y-2 border-b border-slate-200/40 dark:border-slate-800/40 bg-slate-900/10">
+
+                    <div className="px-4 py-2.5 space-y-2 border-b border-[#E8EAF2]">
                       <input
                         type="text"
                         placeholder="Search notifications..."
                         value={notifSearch}
                         onChange={(e) => setNotifSearch(e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-lg bg-slate-950/60 border border-slate-200/60 dark:border-slate-850 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 text-xxs outline-none transition-colors text-slate-700 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500"
+                        className="w-full px-3 py-1.5 rounded-lg bg-[#F8F9FC] border border-[#E8EAF2] focus:border-[#6D4AFF] text-xs outline-none text-[#171A2B] placeholder-[#8E95AA]"
                       />
-                      
-                      <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
+                      <div className="flex gap-1.5 overflow-x-auto pb-1">
                         {['ALL', 'AI', 'THREAT', 'REPORT', 'MONITORING'].map((cat) => (
                           <button
                             key={cat}
+                            type="button"
                             onClick={() => setNotifFilter(cat)}
-                            className={`px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                            className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
                               notifFilter === cat
-                                ? 'bg-indigo-600 text-white border-indigo-500'
-                                : 'bg-slate-950/20 text-slate-450 border-slate-800/50 hover:bg-slate-800/20'
+                                ? 'bg-[#6D4AFF] text-white border-[#6D4AFF]'
+                                : 'bg-[#F8F9FC] text-[#687087] border-[#E8EAF2] hover:text-[#171A2B]'
                             }`}
                           >
                             {cat}
@@ -721,111 +838,98 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
                       </div>
                     </div>
 
-                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-200/60 dark:divide-slate-800/60 custom-scrollbar">
+                    <div className="max-h-80 overflow-y-auto divide-y divide-[#E8EAF2]">
                       {filteredNotifications.length === 0 ? (
-                        <div className="text-center py-12 space-y-3">
-                          <Bell className="h-9 w-9 text-slate-650 mx-auto" />
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">No matching notifications.</p>
+                        <div className="text-center py-10 space-y-2">
+                          <Bell className="h-8 w-8 text-[#8E95AA] mx-auto" />
+                          <p className="text-xs font-semibold text-[#687087]">
+                            No matching notifications.
+                          </p>
                         </div>
                       ) : (
                         filteredNotifications.map((notif) => {
-                          const priorityColor = 
-                            notif.priority === 'HIGH' ? 'border-rose-500 bg-rose-500/10 text-rose-450' :
-                            notif.priority === 'MEDIUM' ? 'border-amber-500 bg-amber-500/10 text-amber-400' :
-                            notif.priority === 'LOW' ? 'border-yellow-500 bg-yellow-500/10 text-yellow-405' :
-                            'border-indigo-500 bg-indigo-500/10 text-indigo-400';
-                          
+                          const priorityColor =
+                            notif.priority === 'HIGH'
+                              ? 'border-[#FCCCD8] bg-[#FFF0F3] text-[#EF476F]'
+                              : notif.priority === 'MEDIUM'
+                              ? 'border-[#FBE3B4] bg-[#FFF8EB] text-[#C87D0A]'
+                              : 'border-[#C9DFFE] bg-[#EAF2FF] text-[#4785F5]';
+
                           return (
-                            <div 
-                              key={notif._id} 
+                            <div
+                              key={notif._id}
                               onClick={() => setSelectedNotif(notif)}
-                              className={`px-4 py-3.5 transition-colors flex items-start gap-3 relative group cursor-pointer hover:bg-slate-100/5 dark:hover:bg-slate-800/10 ${
-                                notif.isRead ? 'opacity-65 hover:opacity-100 bg-transparent' : 'bg-slate-50 dark:bg-slate-950/20'
+                              className={`px-4 py-3 transition-colors flex items-start gap-3 group cursor-pointer hover:bg-[#F8F9FC] ${
+                                notif.isRead ? 'opacity-75 hover:opacity-100' : 'bg-[#F1EDFF]/40'
                               }`}
                             >
-                              {/* Left Priority Accent Strip */}
-                              <div className={`w-1 self-stretch rounded shrink-0 ${
-                                notif.priority === 'HIGH' ? 'bg-rose-500' :
-                                notif.priority === 'MEDIUM' ? 'bg-amber-500' :
-                                notif.priority === 'LOW' ? 'bg-yellow-500' :
-                                'bg-indigo-500'
-                              }`} />
-
-                              {/* Category Icon */}
                               <div className="mt-0.5 shrink-0">
                                 {getCategoryIcon(notif.category)}
                               </div>
 
-                              {/* Notification Text details */}
                               <div className="flex-1 space-y-1 min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200 leading-snug">{notif.title}</span>
-                                  <span className={`text-[7px] font-black uppercase px-1 rounded border tracking-wide leading-none shrink-0 ${priorityColor}`}>
-                                    {notif.priority}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-bold text-[#171A2B] leading-snug">
+                                    {notif.title}
                                   </span>
-                                  {notif.category && (
-                                    <span className="text-[7px] font-black uppercase px-1 rounded border border-slate-700/60 text-slate-400 tracking-wide leading-none shrink-0">
-                                      {notif.category}
+                                  {notif.priority && (
+                                    <span
+                                      className={`text-[8px] font-bold uppercase px-1.5 py-0.5 rounded border ${priorityColor}`}
+                                    >
+                                      {notif.priority}
                                     </span>
                                   )}
                                 </div>
-                                
-                                <p className="text-[10px] text-slate-400 leading-relaxed font-semibold break-words">
+                                <p className="text-[11px] text-[#687087] leading-relaxed break-words">
                                   {notif.message}
                                 </p>
-
-                                {/* Optional Metadata Render */}
-                                {(notif.metadata?.brandName || notif.metadata?.city) && (
-                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[9px] font-bold text-slate-500">
-                                    {notif.metadata?.brandName && (
-                                      <span className="text-[8px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                                        Brand: {notif.metadata.brandName}
-                                      </span>
-                                    )}
-                                    {notif.metadata?.city && (
-                                      <span className="text-[8px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-455 border border-rose-550/20">
-                                        City: {notif.metadata.city}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-
                                 <div className="flex items-center justify-between pt-1">
-                                  <span className="text-[9px] text-slate-500 font-bold">{formatRelativeTime(notif.createdAt)}</span>
-                                  
-                                  {/* Optional Action URL Link */}
+                                  <span className="text-[10px] text-[#8E95AA] font-semibold">
+                                    {formatRelativeTime(notif.createdAt)}
+                                  </span>
                                   {notif.actionUrl && (
                                     <button
+                                      type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        if (notif.actionUrl.includes('mentions')) setActiveTab('mentions');
-                                        else if (notif.actionUrl.includes('reports')) setActiveTab('reports');
-                                        else if (notif.actionUrl.includes('analytics')) setActiveTab('analytics');
-                                        else if (notif.actionUrl.includes('dashboard')) setActiveTab('dashboard');
+                                        if (notif.actionUrl?.includes('mentions'))
+                                          setActiveTab('mentions');
+                                        else if (notif.actionUrl?.includes('reports'))
+                                          setActiveTab('reports');
+                                        else if (notif.actionUrl?.includes('analytics'))
+                                          setActiveTab('analytics');
+                                        else setActiveTab('dashboard');
                                         setShowNotifications(false);
                                       }}
-                                      className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-550 text-white text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                                      className="px-2 py-0.5 rounded bg-[#6D4AFF] hover:bg-[#5B38F0] text-white text-[9px] font-bold uppercase tracking-wider cursor-pointer"
                                     >
-                                      Action
+                                      Open
                                     </button>
                                   )}
                                 </div>
                               </div>
 
-                              {/* Hover controls right-side */}
-                              <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 shrink-0 self-center">
+                              <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 shrink-0">
                                 {!notif.isRead && (
                                   <button
-                                    onClick={(e) => { e.stopPropagation(); markNotificationAsRead(notif._id); }}
-                                    className="p-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-all cursor-pointer"
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      markNotificationAsRead(notif._id);
+                                    }}
+                                    className="p-1 rounded bg-[#E8F8F0] text-[#16A36A] cursor-pointer"
                                     title="Mark as read"
                                   >
                                     <Check className="h-3 w-3" />
                                   </button>
                                 )}
                                 <button
-                                  onClick={(e) => { e.stopPropagation(); deleteNotification(notif._id); }}
-                                  className="p-1 rounded bg-rose-950/20 hover:bg-rose-900/30 text-rose-455 border border-rose-900/20 transition-all cursor-pointer"
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    deleteNotification(notif._id);
+                                  }}
+                                  className="p-1 rounded bg-[#FFF0F3] text-[#EF476F] cursor-pointer"
                                   title="Delete notification"
                                 >
                                   <Trash2 className="h-3 w-3" />
@@ -844,199 +948,202 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
             {/* Profile Dropdown */}
             <div className="relative" ref={profileRef}>
               <motion.button
+                type="button"
                 onClick={() => setShowProfileDropdown(!showProfileDropdown)}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                className="flex items-center gap-2.5 p-1 pr-3 rounded-full bg-slate-100/30 dark:bg-slate-900/20 hover:bg-slate-100/70 dark:hover:bg-slate-900/50 border border-slate-200/60 dark:border-slate-800/50 transition-all text-left shadow-sm active:scale-98 cursor-pointer text-slate-200 focus:outline-none"
+                whileHover={shouldReduceMotion ? undefined : { scale: 1.02 }}
+                whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
+                className="flex items-center gap-2.5 p-1 pr-3 rounded-full bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] hover:border-[#DCD2FF] transition-colors text-left cursor-pointer focus:outline-none"
               >
-                <div 
-                  className="relative rounded-full overflow-hidden border border-slate-300 dark:border-slate-750 shrink-0"
-                  style={{ width: '30px', height: '30px' }}
+                <div
+                  className="relative rounded-full overflow-hidden border border-[#DCD2FF] shrink-0"
+                  style={{ width: '32px', height: '32px' }}
                 >
                   {avatarUrl ? (
-                    <img 
-                      src={avatarUrl} 
-                      alt={user?.name} 
-                      className="w-full h-full object-cover object-center rounded-full block" 
-                      style={{ transform: 'none', scale: 'none', zoom: 'none', maxWidth: 'none', maxHeight: 'none' }}
+                    <img
+                      src={avatarUrl}
+                      alt={user?.name}
+                      className="w-full h-full object-cover object-center rounded-full block"
                     />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-bold flex items-center justify-center text-xs">
+                    <div className="w-full h-full bg-[#6D4AFF] text-white font-bold flex items-center justify-center text-xs">
                       {getInitials(user?.name)}
                     </div>
                   )}
-                  <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-500 border border-white dark:border-[#05070f] animate-pulse z-10" />
+                  <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-[#16A36A] border border-[#FFFFFF]" />
                 </div>
-                <div className="hidden sm:block pr-1.5">
-                  <p className="text-xxs font-black leading-none text-slate-800 dark:text-slate-200">{user?.name}</p>
-                  <p className="text-[8px] text-slate-450 dark:text-slate-500 font-extrabold uppercase tracking-widest leading-none mt-1">{getProfessionalRole(user?.role)}</p>
+                <div className="hidden sm:block pr-1">
+                  <p className="text-xs font-bold leading-none text-[#171A2B]">{user?.name}</p>
+                  <p className="text-[9px] text-[#687087] font-semibold uppercase tracking-wider leading-none mt-1">
+                    {getProfessionalRole(user?.role)}
+                  </p>
                 </div>
-                <ChevronDown className="h-3 w-3 text-slate-400 dark:text-slate-500 hidden sm:block mr-0.5" />
+                <ChevronDown className="h-3.5 w-3.5 text-[#687087] hidden sm:block" />
               </motion.button>
 
-              {showProfileDropdown && (
-                <div className="absolute right-0 mt-3 w-56 theme-dropdown backdrop-blur-2xl rounded-2xl z-[9999] overflow-hidden py-2 animate-scale-up">
-                  <div className="px-4 py-3 border-b bg-slate-950/10 dark:bg-slate-950/20" style={{ borderColor: 'var(--color-border)' }}>
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">{user?.name}</p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-450 truncate mt-0.5">{user?.email}</p>
-                  </div>
+              <AnimatePresence>
+                {showProfileDropdown && (
+                  <motion.div
+                    initial={shouldReduceMotion ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
+                    animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }}
+                    exit={shouldReduceMotion ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 mt-3 w-56 bg-[#FFFFFF] border border-[#E8EAF2] shadow-xl rounded-2xl z-[9999] overflow-hidden py-2"
+                  >
+                    <div className="px-4 py-3 border-b border-[#E8EAF2]">
+                      <p className="text-xs font-bold text-[#171A2B]">
+                        {user?.name}
+                      </p>
+                      <p className="text-[11px] text-[#687087] truncate mt-0.5">{user?.email}</p>
+                    </div>
 
-                  <div className="py-1">
-                    <button
-                      onClick={() => {
-                        setActiveTab('profile-view');
-                        setShowProfileDropdown(false);
-                      }}
-                      className="w-full text-left px-4 py-2.5 hover:bg-slate-100/60 dark:hover:bg-slate-800/40 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer"
-                    >
-                      <User className="h-4.5 w-4.5 text-slate-400" />
-                      My Profile
-                    </button>
-                    <button
-                      onClick={() => {
-                        setActiveTab('profile-edit');
-                        setShowProfileDropdown(false);
-                      }}
-                      className="w-full text-left px-4 py-2.5 hover:bg-slate-100/60 dark:hover:bg-slate-800/40 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer"
-                    >
-                      <Settings className="h-4.5 w-4.5 text-slate-400" />
-                      Edit Profile
-                    </button>
-                    <button
-                      onClick={() => {
-                        setActiveTab('profile-password');
-                        setShowProfileDropdown(false);
-                      }}
-                      className="w-full text-left px-4 py-2.5 hover:bg-slate-100/60 dark:hover:bg-slate-800/40 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer"
-                    >
-                      <Settings className="h-4.5 w-4.5 text-slate-400" style={{ transform: 'rotate(45deg)' }} />
-                      Change Password
-                    </button>
-                    <button
-                      onClick={() => {
-                        setActiveTab('profile-settings');
-                        setShowProfileDropdown(false);
-                      }}
-                      className="w-full text-left px-4 py-2.5 hover:bg-slate-100/60 dark:hover:bg-slate-800/40 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer"
-                    >
-                      <Settings className="h-4.5 w-4.5 text-slate-400" />
-                      Account Settings
-                    </button>
-                  </div>
+                    <div className="py-1">
+                      {[
+                        { tab: 'profile-view', label: 'My Profile', icon: User },
+                        { tab: 'profile-edit', label: 'Edit Profile', icon: Settings },
+                        { tab: 'profile-password', label: 'Change Password', icon: Shield },
+                        { tab: 'profile-settings', label: 'Settings', icon: Settings },
+                      ].map((entry) => {
+                        const EntryIcon = entry.icon;
+                        return (
+                          <button
+                            key={entry.tab}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(entry.tab);
+                              setShowProfileDropdown(false);
+                            }}
+                            className="w-full text-left px-4 py-2.5 hover:bg-[#F1EDFF]/70 text-xs font-semibold text-[#171A2B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                          >
+                            <EntryIcon className="h-4 w-4 text-[#6D4AFF]" />
+                            {entry.label}
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                  <div className="border-t pt-1 mt-1" style={{ borderColor: 'var(--color-border)' }}>
-                    <button
-                      onClick={() => {
-                        logout();
-                        setShowProfileDropdown(false);
-                      }}
-                      className="w-full text-left px-4 py-2.5 hover:bg-red-50 dark:hover:bg-red-955/20 text-xs font-bold text-red-600 dark:text-red-400 flex items-center gap-2.5 transition-colors cursor-pointer"
-                    >
-                      <LogOut className="h-4.5 w-4.5" />
-                      Logout
-                    </button>
-                  </div>
-                </div>
-              )}
+                    <div className="border-t border-[#E8EAF2] pt-1 mt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          logout();
+                          setShowProfileDropdown(false);
+                        }}
+                        className="w-full text-left px-4 py-2.5 hover:bg-[#FFF0F3] text-xs font-bold text-[#EF476F] flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <LogOut className="h-4 w-4" />
+                        Logout
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-
           </div>
         </header>
 
         {/* Mobile Navigation Drawer */}
-        {isMobileMenuOpen && (
-          <div className="fixed inset-0 z-[100] flex md:hidden">
-            <div className="fixed inset-0 bg-slate-950/80 dark:bg-[#05070f]/80 backdrop-blur-md" onClick={() => setIsMobileMenuOpen(false)} />
-            <div className="relative flex flex-col w-64 max-w-xs bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-6 z-50 animate-scale-up text-slate-900 dark:text-slate-100">
-              <button
+        <AnimatePresence>
+          {isMobileMenuOpen && (
+            <div className="fixed inset-0 z-[100] flex md:hidden">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 bg-[#171A2B]/35 backdrop-blur-xs"
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="absolute top-4 right-4 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
+              />
+              <motion.div
+                initial={shouldReduceMotion ? undefined : { x: '-100%' }}
+                animate={shouldReduceMotion ? undefined : { x: 0 }}
+                exit={shouldReduceMotion ? undefined : { x: '-100%' }}
+                transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
+                className="relative flex flex-col w-72 max-w-[85vw] bg-[#FFFFFF] border-r border-[#E8EAF2] p-5 z-50 text-[#171A2B] overflow-y-auto shadow-2xl"
               >
-                <X className="h-5 w-5" />
-              </button>
-              
-              <div className="flex items-center gap-3 pb-6 border-b border-slate-200 dark:border-slate-800 mb-6">
+                <div className="flex items-center justify-between pb-4 border-b border-[#E8EAF2] mb-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('dashboard');
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className="flex items-center gap-2.5 text-left"
+                  >
+                    <div className="h-9 w-9 rounded-xl bg-[#6D4AFF] flex items-center justify-center text-white">
+                      <Activity className="h-4.5 w-4.5" />
+                    </div>
+                    <span className="font-display font-extrabold text-sm text-[#171A2B]">
+                      BrandPulse AI
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="p-2 rounded-xl hover:bg-[#F8F9FC] text-[#687087]"
+                    aria-label="Close mobile menu"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <nav className="flex-1 space-y-4">
+                  {navGroups.map((group) => (
+                    <div key={group.label} className="space-y-1">
+                      <p className="px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-[#8E95AA]">
+                        {group.label}
+                      </p>
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleNavClick(item)}
+                            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-semibold text-xs transition-colors ${
+                              isActive
+                                ? 'bg-[#6D4AFF] text-white'
+                                : 'text-[#687087] hover:text-[#171A2B] hover:bg-[#F8F9FC]'
+                            }`}
+                          >
+                            <Icon className="h-4.5 w-4.5" />
+                            <span>{item.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </nav>
+
                 <button
-                  onClick={() => {
-                    setActiveTab('dashboard');
-                    setIsMobileMenuOpen(false);
-                  }}
-                  className="flex items-center gap-3 cursor-pointer hover:opacity-85 text-left focus:outline-none"
+                  type="button"
+                  onClick={logout}
+                  className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl font-bold text-xs text-[#EF476F] hover:bg-[#FFF0F3] mt-5 cursor-pointer"
                 >
-                  <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white font-black text-lg">
-                    B
-                  </div>
-                  <h1 className="font-extrabold text-md text-slate-900 dark:text-white leading-none">BrandPulse AI</h1>
+                  <LogOut className="h-4.5 w-4.5" />
+                  Logout
                 </button>
-              </div>
-
-              <nav className="flex-1 space-y-2">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setIsMobileMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-xs uppercase tracking-wider transition-all duration-300 ${
-                        isActive
-                          ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg border border-indigo-500/20'
-                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" />
-                      {item.name}
-                    </button>
-                  );
-                })}
-              </nav>
-
-              <button
-                onClick={logout}
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-extrabold text-xs uppercase tracking-wider text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-955/20 mt-6 border border-transparent cursor-pointer"
-              >
-                <LogOut className="h-5 w-5" />
-                Logout
-              </button>
+              </motion.div>
             </div>
-          </div>
-        )}
+          )}
+        </AnimatePresence>
 
-        {/* Scrollable Content Container */}
+        {/* Main Scrollable Viewport */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col">
-          {/* Main Content Viewport */}
-          <main className="flex-1 overflow-visible p-6 md:p-8 space-y-6">
+          <main className="flex-1 overflow-visible p-4 sm:p-6 lg:p-8 space-y-6">
             {children}
           </main>
 
-          {/* Footer */}
-          <footer className="theme-footer border-t py-6 px-6 md:px-8 transition-colors duration-300 shrink-0 z-30 w-full" style={{ color: 'var(--color-text-muted)' }}>
-            <div className="max-w-7xl mx-auto space-y-4">
-              {/* Top row */}
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                {/* Left Column */}
-                <div className="text-left space-y-1">
-                  <span className="text-xs font-black tracking-wider text-slate-800 dark:text-slate-200 uppercase">BrandPulse AI</span>
-                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400">AI-Powered Regional Brand Intelligence Platform</p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-500 font-medium italic">"Turning Regional Conversations into Business Intelligence"</p>
-                </div>
-
-                {/* Right Column */}
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[10px] font-extrabold uppercase tracking-wider">
-                  <a href="#" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">Privacy Policy</a>
-                  <a href="#" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">Terms of Service</a>
-                  <a href="#" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">Documentation</a>
-                  <a href="#" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">Support</a>
-                </div>
+          <footer className="bg-[#FFFFFF] border-t border-[#E8EAF2] py-5 px-4 sm:px-6 lg:px-8 shrink-0 z-30 w-full text-[#687087]">
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 text-xs">
+              <div>
+                <span className="font-display font-bold text-[#171A2B]">BrandPulse AI</span>
+                <span className="text-[#687087] ml-2">
+                  • Every Conversation. Every Brand. One Intelligence Platform.
+                </span>
               </div>
-
-              {/* Bottom Row */}
-              <div className="pt-3 border-t border-slate-200/60 dark:border-slate-800/30 flex justify-between items-center text-[9px] text-slate-500 dark:text-slate-500 font-bold uppercase tracking-wider">
-                <span>&copy; 2026 BrandPulse AI • Version 1.0 • All Rights Reserved</span>
-              </div>
+              <span className="text-[11px] text-[#687087] font-medium">
+                &copy; {new Date().getFullYear()} BrandPulse AI
+              </span>
             </div>
           </footer>
         </div>
@@ -1046,65 +1153,62 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
       <AnimatePresence>
         {isSearchOpen && (
           <div className="fixed inset-0 z-[100000] flex items-start justify-center p-4 sm:p-10 select-none">
-            {/* Modal Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsSearchOpen(false)}
-              className="fixed inset-0 theme-modal-overlay backdrop-blur-md"
+              className="fixed inset-0 bg-[#171A2B]/35 backdrop-blur-xs"
             />
-            
-            {/* Modal Content */}
+
             <motion.div
-              initial={{ scale: 0.96, opacity: 0, y: -20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.96, opacity: 0, y: -20 }}
-              transition={{ duration: 0.2, ease: "easeOut" }}
-              className="relative w-full max-w-xl theme-modal rounded-3xl z-50 overflow-hidden mt-10 md:mt-20 flex flex-col max-h-[70vh] border"
+              initial={shouldReduceMotion ? undefined : { scale: 0.96, opacity: 0, y: -12 }}
+              animate={shouldReduceMotion ? undefined : { scale: 1, opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? undefined : { scale: 0.96, opacity: 0, y: -12 }}
+              transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+              className="relative w-full max-w-xl bg-[#FFFFFF] rounded-2xl z-50 overflow-hidden mt-10 md:mt-20 flex flex-col max-h-[70vh] border border-[#E8EAF2] shadow-2xl"
             >
-              {/* Glow accents */}
-              <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
-              
-              {/* Search input header */}
-              <div className="p-4 border-b border-slate-200/60 dark:border-slate-800/50 flex items-center gap-3 relative z-10">
-                <Search className={`h-5 w-5 text-slate-400 dark:text-slate-500 ${isSearching ? 'animate-spin text-indigo-500' : ''}`} />
+              <div className="p-4 border-b border-[#E8EAF2] flex items-center gap-3">
+                <Search
+                  className={`h-5 w-5 text-[#6D4AFF] ${isSearching ? 'animate-spin' : ''}`}
+                />
                 <input
                   type="text"
                   autoFocus
                   placeholder="Search brands, mentions, reports, or pages..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="flex-1 bg-transparent border-none text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 outline-none text-sm font-semibold"
+                  className="flex-1 bg-transparent border-none text-[#171A2B] placeholder-[#8E95AA] outline-none text-sm font-medium focus:ring-0"
                 />
                 <button
+                  type="button"
                   onClick={() => setIsSearchOpen(false)}
-                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-lg bg-[#F8F9FC] text-[#687087] hover:text-[#171A2B] cursor-pointer"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Search results body */}
               <div className="flex-1 overflow-y-auto p-3 space-y-4">
                 {isSearching ? (
-                  /* Loading State */
                   <div className="text-center py-10 space-y-2">
-                    <RefreshCw className="h-6 w-6 text-indigo-500 animate-spin mx-auto" />
-                    <p className="text-xxs uppercase tracking-wider text-slate-450">Indexing workspace resources...</p>
+                    <RefreshCw className="h-6 w-6 text-[#6D4AFF] animate-spin mx-auto" />
+                    <p className="text-xs text-[#687087]">Indexing workspace resources...</p>
                   </div>
-                ) : searchQuery.trim() === "" ? (
-                  /* Recent / Suggested searches state */
+                ) : searchQuery.trim() === '' ? (
                   <div className="space-y-4 p-2">
                     {recentSearches.length > 0 && (
                       <div className="space-y-2">
-                        <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 text-left block">Recent Searches</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#687087] block">
+                          Recent Searches
+                        </span>
                         <div className="flex flex-wrap gap-2">
                           {recentSearches.map((term, i) => (
                             <button
                               key={i}
+                              type="button"
                               onClick={() => setSearchQuery(term)}
-                              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/30 text-xxs text-slate-600 dark:text-slate-300 font-bold transition-all cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] hover:border-[#DCD2FF] text-xs text-[#171A2B] font-semibold cursor-pointer"
                             >
                               {term}
                             </button>
@@ -1112,59 +1216,78 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
                         </div>
                       </div>
                     )}
-                    
+
                     <div className="space-y-2">
-                      <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 text-left block">Quick Navigation</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#687087] block">
+                        Quick Navigation
+                      </span>
                       <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
-                        {navItems.map((item) => (
-                          <button
-                            key={item.id}
-                            onClick={() => handleNavigation(item.id)}
-                            className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-slate-900/40 border border-transparent hover:border-slate-200/50 dark:hover:border-slate-800/50 text-slate-600 dark:text-slate-300 text-left transition-all cursor-pointer"
-                          >
-                            <item.icon className="h-4 w-4 text-slate-400" />
-                            <span className="truncate">{item.name}</span>
-                          </button>
-                        ))}
+                        {navigableItems.slice(0, 8).map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handleNavigation(item.id)}
+                              className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-[#F1EDFF]/70 border border-transparent hover:border-[#DCD2FF] text-[#171A2B] text-left transition-colors cursor-pointer"
+                            >
+                              <Icon className="h-4 w-4 text-[#6D4AFF]" />
+                              <span className="truncate">{item.name}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
                 ) : filteredResults.length === 0 ? (
-                  /* No Results State */
                   <div className="text-center py-10 space-y-2">
-                    <Search className="h-8 w-8 text-slate-350 dark:text-slate-650 mx-auto" />
-                    <p className="text-xxs uppercase tracking-wider text-slate-450">No matches found for "{searchQuery}"</p>
+                    <Search className="h-8 w-8 text-[#8E95AA] mx-auto" />
+                    <p className="text-xs text-[#687087]">No matches found for "{searchQuery}"</p>
                   </div>
                 ) : (
-                  /* Search Results Lists categorized */
                   <div className="space-y-4">
-                    {['Navigation', 'Brands', 'Mentions', 'Reports'].map((category) => {
-                      const categoryItems = filteredResults.filter(item => item.category === category);
+                    {(['Navigation', 'Brands', 'Mentions', 'Reports'] as const).map((category) => {
+                      const categoryItems = filteredResults.filter(
+                        (item) => item.category === category
+                      );
                       if (categoryItems.length === 0) return null;
                       return (
                         <div key={category} className="space-y-1.5">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 px-2.5 block text-left">{category}</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#687087] px-2.5 block">
+                            {category}
+                          </span>
                           <div className="space-y-1">
                             {categoryItems.map((item, idx) => (
                               <button
                                 key={idx}
+                                type="button"
                                 onClick={() => handleResultClick(item)}
-                                className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900/40 border border-transparent hover:border-slate-200/50 dark:hover:border-slate-800/50 text-slate-700 dark:text-slate-200 text-left transition-all cursor-pointer group"
+                                className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#F1EDFF]/70 border border-transparent hover:border-[#DCD2FF] text-[#171A2B] text-left transition-colors cursor-pointer group"
                               >
                                 <div className="flex items-center gap-3 min-w-0">
-                                  {category === 'Navigation' && <LayoutDashboard className="h-4 w-4 text-slate-450 group-hover:text-indigo-500 transition-colors" />}
-                                  {category === 'Brands' && <Building className="h-4 w-4 text-slate-400 group-hover:text-indigo-500 transition-colors" />}
-                                  {category === 'Mentions' && <Megaphone className="h-4 w-4 text-slate-400 group-hover:text-indigo-500 transition-colors" />}
-                                  {category === 'Reports' && <FileText className="h-4 w-4 text-slate-400 group-hover:text-indigo-500 transition-colors" />}
-                                  
+                                  {category === 'Navigation' && (
+                                    <LayoutDashboard className="h-4 w-4 text-[#6D4AFF]" />
+                                  )}
+                                  {category === 'Brands' && (
+                                    <Building className="h-4 w-4 text-[#4785F5]" />
+                                  )}
+                                  {category === 'Mentions' && (
+                                    <Megaphone className="h-4 w-4 text-[#16A36A]" />
+                                  )}
+                                  {category === 'Reports' && (
+                                    <FileText className="h-4 w-4 text-[#6D4AFF]" />
+                                  )}
                                   <div className="truncate">
-                                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{item.title}</p>
-                                    {item.subtitle && <p className="text-[9px] text-slate-400 dark:text-slate-500 truncate mt-0.5">{item.subtitle}</p>}
+                                    <p className="text-xs font-bold text-[#171A2B] truncate">
+                                      {item.title}
+                                    </p>
+                                    {item.subtitle && (
+                                      <p className="text-[11px] text-[#687087] truncate mt-0.5">
+                                        {item.subtitle}
+                                      </p>
+                                    )}
                                   </div>
                                 </div>
-                                <span className="text-[8px] font-extrabold uppercase bg-slate-100 dark:bg-slate-950 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 transition-all">
-                                  Select
-                                </span>
                               </button>
                             ))}
                           </div>
@@ -1175,9 +1298,8 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
                 )}
               </div>
 
-              {/* Command Palette footer */}
-              <div className="p-3 bg-slate-50/80 dark:bg-slate-950/40 border-t border-slate-200/80 dark:border-slate-800/80 text-[9px] text-slate-500 dark:text-slate-500 font-extrabold uppercase tracking-widest flex justify-between shrink-0">
-                <span>Use mouse or keyboard to navigate</span>
+              <div className="p-3 bg-[#F8F9FC] border-t border-[#E8EAF2] text-[10px] text-[#687087] font-bold uppercase tracking-wider flex justify-between shrink-0">
+                <span>Press item to jump</span>
                 <span>ESC to close</span>
               </div>
             </motion.div>
@@ -1185,119 +1307,100 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
         )}
       </AnimatePresence>
 
-      {/* AI Assistant Sliding Panel Drawer */}
+      {/* Floating AI Copilot Button & Sliding Drawer */}
+      {!isAssistantOpen && <AIAssistantFab onOpen={() => setIsAssistantOpen(true)} />}
+
       <AIAssistantPanel
         brandId={selectedBrandId}
         isOpen={isAssistantOpen}
         onClose={() => setIsAssistantOpen(false)}
       />
 
-      {/* Notification Details Modal */}
+      {/* Notification Audit Modal */}
       {selectedNotif && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-slate-900/60 dark:bg-[#070a13]/85 backdrop-blur-sm" onClick={() => setSelectedNotif(null)} />
-          <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-2xl z-[100000] text-slate-850 dark:text-slate-100 backdrop-blur-xl animate-slide-up max-h-[90vh] overflow-y-auto overflow-x-hidden">
-            {/* Accent light decoration */}
-            <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
-
-            <div className="flex items-center justify-between border-b border-slate-250 dark:border-slate-800/80 pb-3.5 mb-4">
-              <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <Bell className="h-4.5 w-4.5 text-indigo-400" />
-                Notification Audit Details
+          <div
+            className="fixed inset-0 bg-[#171A2B]/35 backdrop-blur-xs"
+            onClick={() => setSelectedNotif(null)}
+          />
+          <div className="relative w-full max-w-lg bg-[#FFFFFF] border border-[#E8EAF2] rounded-2xl p-6 shadow-2xl z-[100000] text-[#171A2B] max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E8EAF2] pb-3.5 mb-4">
+              <h3 className="text-base font-bold text-[#171A2B] flex items-center gap-2">
+                <Bell className="h-4.5 w-4.5 text-[#6D4AFF]" />
+                Notification Details
               </h3>
-              <button 
+              <button
+                type="button"
                 onClick={() => setSelectedNotif(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                className="p-1.5 rounded-lg text-[#687087] hover:bg-[#F8F9FC] hover:text-[#171A2B] cursor-pointer"
               >
                 <X className="h-4.5 w-4.5" />
               </button>
             </div>
 
-            <div className="space-y-4 text-xs font-semibold text-slate-700 dark:text-slate-350">
-              <div className="grid grid-cols-2 gap-3 text-[10px] font-black uppercase tracking-wider">
-                <div className="bg-slate-950/45 p-3 rounded-xl border border-slate-200/60 dark:border-slate-850 flex flex-col gap-1">
-                  <span className="text-slate-500">Target Brand</span>
-                  <span className="text-indigo-400">{selectedNotif.metadata?.brandName || 'System'}</span>
-                </div>
-                <div className="bg-slate-950/45 p-3 rounded-xl border border-slate-200/60 dark:border-slate-850 flex flex-col gap-1">
-                  <span className="text-slate-500">Alert Priority</span>
-                  <span className={`px-2 py-0.5 rounded border self-start ${
-                    selectedNotif.priority === 'HIGH' ? 'bg-rose-500/10 border-rose-500/20 text-rose-455' :
-                    selectedNotif.priority === 'MEDIUM' ? 'bg-amber-500/10 border-amber-500/20 text-amber-400' :
-                    'bg-indigo-500/10 border-indigo-500/20 text-indigo-400'
-                  }`}>
-                    {selectedNotif.priority}
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3 text-[10px] font-bold uppercase tracking-wider">
+                <div className="bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
+                  <span className="text-[#687087] block">Target Brand</span>
+                  <span className="text-[#6D4AFF] mt-0.5 block">
+                    {selectedNotif.metadata?.brandName || 'Workspace'}
                   </span>
                 </div>
-                <div className="bg-slate-950/45 p-3 rounded-xl border border-slate-200/60 dark:border-slate-850 flex flex-col gap-1">
-                  <span className="text-slate-500">Category</span>
-                  <span className="text-blue-400">{selectedNotif.category || 'general'}</span>
-                </div>
-                <div className="bg-slate-950/45 p-3 rounded-xl border border-slate-200/60 dark:border-slate-850 flex flex-col gap-1">
-                  <span className="text-slate-500">Audit Time</span>
-                  <span className="text-slate-205 lowercase">{new Date(selectedNotif.createdAt).toLocaleString()}</span>
+                <div className="bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
+                  <span className="text-[#687087] block">Priority</span>
+                  <span className="text-[#171A2B] mt-0.5 block">
+                    {selectedNotif.priority || 'INFO'}
+                  </span>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Alert Title</span>
-                <p className="bg-slate-950/20 p-3.5 rounded-xl border border-slate-200/60 dark:border-slate-850 text-xs font-bold text-slate-900 dark:text-slate-200">
+              <div className="bg-[#F8F9FC] p-3.5 rounded-xl border border-[#E8EAF2] space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#687087] block">
                   {selectedNotif.title}
-                </p>
+                </span>
+                <p className="text-xs text-[#171A2B] leading-relaxed">{selectedNotif.message}</p>
               </div>
 
-              <div className="space-y-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Alert Summary</span>
-                <p className="bg-slate-950/20 p-3.5 rounded-xl border border-slate-200/60 dark:border-slate-850 text-xs font-normal text-slate-850 dark:text-slate-300 leading-relaxed">
-                  {selectedNotif.message}
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">AI Safety Recommendation</span>
-                <p className="bg-indigo-500/5 p-3.5 rounded-xl border border-indigo-500/15 text-xs font-normal text-slate-800 dark:text-slate-300 leading-relaxed">
-                  {selectedNotif.category === 'threat' ? 'Immediate escalation requested. Monitor brand reputation indexes and identify local consumer complaints.' : 
-                   selectedNotif.category === 'sentiment' ? 'Promote positive user reviews via digital campaigns to capitalize on trending customer interest.' :
-                   selectedNotif.category === 'ai' ? 'Analyze highlighted trend aggregates to optimize future brand positioning strategies.' :
-                   'Standard system status alert. No specific action recommended.'}
-                </p>
-              </div>
-
-              <div className="flex justify-between items-center pt-4 border-t border-slate-200/80 dark:border-slate-800/80 gap-3">
+              <div className="flex justify-between items-center pt-3 border-t border-[#E8EAF2] gap-3">
                 <div className="flex items-center gap-2">
                   {!selectedNotif.isRead && (
                     <button
+                      type="button"
                       onClick={() => {
                         markNotificationAsRead(selectedNotif._id);
                         setSelectedNotif(null);
                       }}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-550 text-white font-bold text-xs transition-all cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5B38F0] text-white font-semibold text-xs cursor-pointer"
                     >
                       Mark Read
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={() => {
                       deleteNotification(selectedNotif._id);
                       setSelectedNotif(null);
                     }}
-                    className="px-4 py-2 rounded-xl bg-rose-950/20 hover:bg-rose-900/30 text-rose-455 border border-rose-900/20 font-bold text-xs transition-all cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#FFF0F3] text-[#EF476F] border border-[#FCCCD8] font-semibold text-xs cursor-pointer"
                   >
-                    Delete Alert
+                    Delete
                   </button>
                 </div>
 
                 {selectedNotif.actionUrl && (
                   <button
+                    type="button"
                     onClick={() => {
-                      if (selectedNotif.actionUrl.includes('mentions')) setActiveTab('mentions');
-                      else if (selectedNotif.actionUrl.includes('reports')) setActiveTab('reports');
-                      else if (selectedNotif.actionUrl.includes('analytics')) setActiveTab('analytics');
-                      else if (selectedNotif.actionUrl.includes('dashboard')) setActiveTab('dashboard');
+                      if (selectedNotif.actionUrl?.includes('mentions')) setActiveTab('mentions');
+                      else if (selectedNotif.actionUrl?.includes('reports'))
+                        setActiveTab('reports');
+                      else if (selectedNotif.actionUrl?.includes('analytics'))
+                        setActiveTab('analytics');
+                      else setActiveTab('dashboard');
                       setSelectedNotif(null);
                       setShowNotifications(false);
                     }}
-                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-850 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-800 font-bold text-xs transition-all cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#F1EDFF] border border-[#DCD2FF] text-[#6D4AFF] font-semibold text-xs cursor-pointer"
                   >
                     Open Page
                   </button>

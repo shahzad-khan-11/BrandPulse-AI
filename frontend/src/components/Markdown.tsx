@@ -5,18 +5,20 @@ interface MarkdownProps {
 }
 
 const renderInlineMarkdown = (text: string): React.ReactNode[] => {
-  // Match bold text: **text**
   const parts = text.split(/(\*\*.*?\*\*)/g);
   return parts.map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={index} className="font-bold text-white">{part.slice(2, -2)}</strong>;
+      return (
+        <strong key={index} className="font-bold text-[#171A2B]">
+          {part.slice(2, -2)}
+        </strong>
+      );
     }
     return part;
   });
 };
 
 const parseMarkdown = (text: string): React.ReactNode => {
-  // Split by code blocks: ```language ... ```
   const parts = text.split(/(```[\s\S]*?```)/g);
   return parts.map((part, index) => {
     if (part.startsWith('```')) {
@@ -24,13 +26,16 @@ const parseMarkdown = (text: string): React.ReactNode => {
       const language = match ? match[1] : '';
       const code = match ? match[2] : part.slice(3, -3);
       return (
-        <pre key={index} className="bg-slate-950 p-3 rounded-xl border border-slate-800 my-3 overflow-x-auto text-[11px] font-mono text-indigo-300 relative">
+        <pre
+          key={index}
+          className="bg-[#F8F9FC] p-3.5 rounded-xl border border-[#E8EAF2] my-3 overflow-x-auto text-[11px] font-mono text-[#6D4AFF] relative"
+        >
           {language && (
-            <div className="absolute top-1 right-2 text-[8px] uppercase font-bold text-slate-500 tracking-wider">
+            <div className="absolute top-1.5 right-2.5 text-[9px] uppercase font-bold text-[#687087] tracking-wider">
               {language}
             </div>
           )}
-          <code className="block mt-2 whitespace-pre">{code}</code>
+          <code className="block mt-2 whitespace-pre text-[#171A2B]">{code}</code>
         </pre>
       );
     }
@@ -44,7 +49,6 @@ const parseMarkdown = (text: string): React.ReactNode => {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
 
-      // Table parsing
       if (line.startsWith('|')) {
         const cells = line
           .split('|')
@@ -52,7 +56,7 @@ const parseMarkdown = (text: string): React.ReactNode => {
           .filter((_, idx, arr) => idx > 0 && idx < arr.length - 1);
 
         if (line.replace(/[\s|-]/g, '') === '') {
-          continue; // Separator line like |---|---|
+          continue;
         }
 
         if (!inTable) {
@@ -64,26 +68,31 @@ const parseMarkdown = (text: string): React.ReactNode => {
         continue;
       }
 
-      // Commit table if open
       if (inTable && !line.startsWith('|')) {
         inTable = false;
         elements.push(
-          <div key={`table-${i}`} className="overflow-x-auto my-3 border border-slate-800 rounded-xl">
-            <table className="min-w-full divide-y divide-slate-800 text-[11px]">
-              <thead className="bg-slate-900/60">
+          <div
+            key={`table-${i}`}
+            className="overflow-x-auto my-3 border border-[#E8EAF2] rounded-xl bg-white"
+          >
+            <table className="min-w-full divide-y divide-[#E8EAF2] text-[11px]">
+              <thead className="bg-[#F8F9FC]">
                 <tr>
                   {tableHeaders.map((h, idx) => (
-                    <th key={idx} className="px-3 py-2 text-left font-bold text-slate-300 uppercase tracking-wider">
+                    <th
+                      key={idx}
+                      className="px-3 py-2 text-left font-bold text-[#687087] uppercase tracking-wider"
+                    >
                       {h}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800 bg-slate-950/20">
+              <tbody className="divide-y divide-[#E8EAF2] bg-white">
                 {tableRows.map((row, rIdx) => (
-                  <tr key={rIdx} className="hover:bg-slate-900/40">
+                  <tr key={rIdx} className="hover:bg-[#F8F9FC]">
                     {row.map((cell, cIdx) => (
-                      <td key={cIdx} className="px-3 py-2 text-slate-350 whitespace-pre-wrap">
+                      <td key={cIdx} className="px-3 py-2 text-[#171A2B] whitespace-pre-wrap">
                         {renderInlineMarkdown(cell)}
                       </td>
                     ))}
@@ -101,51 +110,53 @@ const parseMarkdown = (text: string): React.ReactNode => {
         continue;
       }
 
-      // Headers
       if (line.startsWith('###')) {
         elements.push(
-          <h4 key={`h3-${i}`} className="text-xs font-bold text-indigo-400 mt-4 mb-1.5 uppercase tracking-wide">
+          <h4
+            key={`h3-${i}`}
+            className="text-xs font-bold text-[#6D4AFF] mt-4 mb-1.5 uppercase tracking-wide"
+          >
             {renderInlineMarkdown(line.slice(3).trim())}
           </h4>
         );
       } else if (line.startsWith('##')) {
         elements.push(
-          <h3 key={`h2-${i}`} className="text-xs font-black text-slate-205 mt-4 mb-2 uppercase tracking-wide">
+          <h3
+            key={`h2-${i}`}
+            className="text-xs font-extrabold text-[#171A2B] mt-4 mb-2 uppercase tracking-wide"
+          >
             {renderInlineMarkdown(line.slice(2).trim())}
           </h3>
         );
       } else if (line.startsWith('#')) {
         elements.push(
-          <h2 key={`h1-${i}`} className="text-sm font-black text-white mt-5 mb-2.5 uppercase tracking-wider">
+          <h2
+            key={`h1-${i}`}
+            className="text-sm font-extrabold text-[#171A2B] mt-5 mb-2.5 uppercase tracking-wider"
+          >
             {renderInlineMarkdown(line.slice(1).trim())}
           </h2>
         );
-      }
-      // Lists
-      else if (line.startsWith('-') || line.startsWith('*')) {
+      } else if (line.startsWith('-') || line.startsWith('*')) {
         elements.push(
           <div key={`li-${i}`} className="flex items-start gap-2 my-1 text-xs leading-relaxed">
-            <span className="text-indigo-500 mt-1 shrink-0">•</span>
-            <span className="text-slate-300">{renderInlineMarkdown(line.slice(1).trim())}</span>
+            <span className="text-[#6D4AFF] mt-0.5 shrink-0 font-bold">•</span>
+            <span className="text-[#4B5565]">{renderInlineMarkdown(line.slice(1).trim())}</span>
           </div>
         );
-      }
-      // Numbered lists
-      else if (/^\d+\./.test(line)) {
+      } else if (/^\d+\./.test(line)) {
         const dotIndex = line.indexOf('.');
         const num = line.slice(0, dotIndex);
         const textStr = line.slice(dotIndex + 1).trim();
         elements.push(
           <div key={`li-num-${i}`} className="flex items-start gap-2 my-1 text-xs leading-relaxed">
-            <span className="text-indigo-400 font-mono font-bold shrink-0">{num}.</span>
-            <span className="text-slate-300">{renderInlineMarkdown(textStr)}</span>
+            <span className="text-[#6D4AFF] font-mono font-bold shrink-0">{num}.</span>
+            <span className="text-[#4B5565]">{renderInlineMarkdown(textStr)}</span>
           </div>
         );
-      }
-      // Default paragraph
-      else {
+      } else {
         elements.push(
-          <p key={`p-${i}`} className="text-xs text-slate-300 leading-relaxed my-2">
+          <p key={`p-${i}`} className="text-xs text-[#4B5565] leading-relaxed my-2">
             {renderInlineMarkdown(line)}
           </p>
         );
@@ -154,22 +165,28 @@ const parseMarkdown = (text: string): React.ReactNode => {
 
     if (inTable) {
       elements.push(
-        <div key="table-final" className="overflow-x-auto my-3 border border-slate-800 rounded-xl">
-          <table className="min-w-full divide-y divide-slate-800 text-[11px]">
-            <thead className="bg-slate-900/60">
+        <div
+          key="table-final"
+          className="overflow-x-auto my-3 border border-[#E8EAF2] rounded-xl bg-white"
+        >
+          <table className="min-w-full divide-y divide-[#E8EAF2] text-[11px]">
+            <thead className="bg-[#F8F9FC]">
               <tr>
                 {tableHeaders.map((h, idx) => (
-                  <th key={idx} className="px-3 py-2 text-left font-bold text-slate-300 uppercase tracking-wider">
+                  <th
+                    key={idx}
+                    className="px-3 py-2 text-left font-bold text-[#687087] uppercase tracking-wider"
+                  >
                     {h}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800 bg-slate-950/20">
+            <tbody className="divide-y divide-[#E8EAF2] bg-white">
               {tableRows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-slate-900/40">
+                <tr key={rIdx} className="hover:bg-[#F8F9FC]">
                   {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-slate-350 whitespace-pre-wrap">
+                    <td key={cIdx} className="px-3 py-2 text-[#171A2B] whitespace-pre-wrap">
                       {renderInlineMarkdown(cell)}
                     </td>
                   ))}

@@ -27,10 +27,7 @@ export const getLocationComparison = async (req, res, next) => {
   }
 
   try {
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
@@ -135,10 +132,7 @@ export const getTrendingHashtags = async (req, res, next) => {
   }
 
   try {
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
@@ -226,10 +220,7 @@ export const getTrendingTopics = async (req, res, next) => {
   }
 
   try {
-    const brand = await BrandRepository.findOne({
-      _id: brandId,
-      organization: req.user.organization,
-    });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
@@ -288,7 +279,7 @@ export const getBrandHealthScore = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -362,7 +353,7 @@ export const getBrandImpactScore = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -400,7 +391,7 @@ export const getWhatChanged = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -452,7 +443,7 @@ export const getExecutiveSummary = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -499,7 +490,7 @@ export const getPlatformIntelligence = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -536,7 +527,7 @@ export const getAIActionPlan = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -615,7 +606,7 @@ export const getReputationRisk = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -676,7 +667,7 @@ export const getViralIssues = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -726,7 +717,7 @@ export const getLocationIntelligence = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -780,7 +771,7 @@ export const getPriorityQueue = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false })
@@ -814,7 +805,7 @@ export const getCustomerVoice = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -846,7 +837,7 @@ export const getSentimentDrivers = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -876,7 +867,7 @@ export const getLanguageIntelligence = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -907,7 +898,7 @@ export const getCityPlatformMatrix = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
@@ -979,7 +970,7 @@ export const getSentimentTrend = async (req, res, next) => {
   if (!brandId) return res.status(400).json({ success: false, message: 'brandId parameter is required' });
 
   try {
-    const brand = await BrandRepository.findOne({ _id: brandId, organization: req.user.organization });
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
     const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
