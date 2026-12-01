@@ -140,11 +140,16 @@ const Register: React.FC<RegisterProps> = ({
 
     setLoading(true);
     try {
-      setInfoMsg('Creating workspace & dispatching email verification link...');
+      setInfoMsg('Creating your BrandPulse AI workspace...');
       await register(name, email, password, orgName.trim() || undefined);
     } catch (err: any) {
       setInfoMsg('');
-      setError(err.response?.data?.message || 'Registration failed. Check password requirements.');
+      setError(
+        err.response?.data?.message ||
+          (!err.response
+            ? 'Unable to reach the server. Please try again.'
+            : 'Registration failed. Check password requirements.')
+      );
     } finally {
       setLoading(false);
     }

@@ -23,6 +23,23 @@ let transporterCreatedAt = 0;
 let transporterConfigKey = '';
 
 /**
+ * Determines whether outbound SMTP is enabled for the current environment.
+ * Render Free blocks outbound SMTP ports (25, 465, 587), so SMTP is disabled
+ * by default when NODE_ENV === 'production' unless explicitly enabled.
+ * Local development (NODE_ENV !== 'production') keeps SMTP enabled unchanged.
+ */
+export const isSmtpEnabled = () => {
+  const explicit = process.env.SMTP_ENABLED?.trim().toLowerCase();
+  if (explicit === 'false' || explicit === '0') {
+    return false;
+  }
+  if (explicit === 'true' || explicit === '1') {
+    return true;
+  }
+  return process.env.NODE_ENV !== 'production';
+};
+
+/**
  * Resolves the configured SMTP host to an IPv4 address while preserving the
  * original hostname as TLS servername (SNI) for STARTTLS certificate validation.
  */
@@ -94,6 +111,11 @@ const resetTransporter = () => {
 };
 
 const getTransporter = async (forceRefresh = false) => {
+  if (!isSmtpEnabled()) {
+    resetTransporter();
+    return null;
+  }
+
   const host = process.env.EMAIL_HOST || 'smtp.gmail.com';
   const port = parseInt(process.env.EMAIL_PORT || '587', 10);
   const secure = process.env.EMAIL_SECURE === 'true'; // false for port 587 (STARTTLS)
@@ -147,8 +169,15 @@ const getTransporter = async (forceRefresh = false) => {
  * Verify SMTP connection status for health checks
  */
 export const verifySmtpConnection = async () => {
+  if (!isSmtpEnabled()) {
+    return false;
+  }
+
   try {
     const transport = await getTransporter(true);
+    if (!transport) {
+      return false;
+    }
     await transport.verify();
     return true;
   } catch (error) {
@@ -177,6 +206,13 @@ const sendEmail = async (mailOptions, retries = 2) => {
 
   if (mailOptions.attachments && mailOptions.attachments.length > 0) {
     options.attachments = mailOptions.attachments;
+  }
+
+  if (!isSmtpEnabled()) {
+    logger.info(
+      `[EmailService] SMTP disabled in current environment; skipping email "${options.subject}" → ${options.to}`
+    );
+    return { skipped: true, reason: 'SMTP_DISABLED' };
   }
 
   logger.info(`[EmailService] 📧 Sending via Gmail SMTP "${options.subject}" → ${options.to}`);

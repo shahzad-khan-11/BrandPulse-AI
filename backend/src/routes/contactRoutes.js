@@ -1,5 +1,5 @@
 import express from 'express';
-import { sendContactEmail } from '../services/emailService.js';
+import { isSmtpEnabled, sendContactEmail } from '../services/emailService.js';
 import logger from '../config/logger.js';
 
 const router = express.Router();
@@ -8,6 +8,14 @@ const router = express.Router();
 // @route   POST /api/contact
 // @access  Public
 router.post('/', async (req, res, next) => {
+  if (!isSmtpEnabled()) {
+    return res.status(503).json({
+      success: false,
+      code: 'EMAIL_SERVICE_UNAVAILABLE',
+      message: 'Email delivery is currently unavailable in this environment.',
+    });
+  }
+
   const { name, email, subject, message } = req.body;
 
   if (!name || !email || !message) {

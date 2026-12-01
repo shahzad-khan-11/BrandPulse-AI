@@ -49,6 +49,9 @@ services:
       - key: FRONTEND_URL
         sync: false          # Set to your Vercel URL after first deploy
 
+      - key: SMTP_ENABLED
+        value: "false"       # Render Free blocks outbound SMTP ports 25, 465, and 587
+
       - key: EMAIL_HOST
         value: smtp.gmail.com
 

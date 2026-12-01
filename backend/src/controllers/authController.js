@@ -4,7 +4,7 @@ import UserRepository from '../repositories/UserRepository.js';
 import RefreshTokenRepository from '../repositories/RefreshTokenRepository.js';
 import RoleRepository from '../repositories/RoleRepository.js';
 import OrganizationRepository from '../repositories/OrganizationRepository.js';
-import { sendWelcomeEmail, sendPasswordResetEmail, sendVerificationEmail, sendPasswordResetSuccessEmail, sendEmailVerifiedEmail, sendLoginNotificationEmail, sendLoginOtpEmail } from '../services/emailService.js';
+import { isSmtpEnabled, sendWelcomeEmail, sendPasswordResetEmail, sendVerificationEmail, sendPasswordResetSuccessEmail, sendEmailVerifiedEmail, sendLoginNotificationEmail, sendLoginOtpEmail } from '../services/emailService.js';
 import { pushNotification } from '../services/notificationService.js';
 import SecurityEvent from '../models/SecurityEvent.js';
 import logger from '../config/logger.js';
@@ -28,6 +28,33 @@ const generateRefreshToken = async (userId) => {
   });
 
   return token;
+};
+
+const issueLoginSession = async (user, req) => {
+  const accessToken = generateAccessToken(user._id);
+  const refreshToken = await generateRefreshToken(user._id);
+
+  await SecurityEvent.create({
+    user: user._id,
+    email: user.email,
+    eventType: 'LOGIN_SUCCESS',
+    status: 'SUCCESS',
+    userAgent: req.headers['user-agent'] || '',
+    ipAddress: req.ip || '127.0.0.1',
+  }).catch((err) => logger.error(`Security logging error: ${err.message}`));
+
+  return {
+    success: true,
+    accessToken,
+    refreshToken,
+    user: {
+      id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      isVerified: user.isVerified,
+    },
+  };
 };
 
 // @desc    Register a new user
@@ -80,16 +107,19 @@ export const registerUser = async (req, res, next) => {
       isVerified: false,
     });
 
-    // 5. Send welcome and verification emails safely
-    try {
-      await sendWelcomeEmail(user.email, user.name);
-    } catch (emailErr) {
-      logger.error(`[AuthController] Welcome email failed for ${user.email}: ${emailErr.message}`);
-    }
-    try {
-      await sendVerificationEmail(user.email, verificationToken);
-    } catch (emailErr) {
-      logger.error(`[AuthController] Verification email failed for ${user.email}: ${emailErr.message}`);
+    // 5. Send welcome and verification emails safely when outbound email is enabled
+    const emailDeliveryEnabled = isSmtpEnabled();
+    if (emailDeliveryEnabled) {
+      try {
+        await sendWelcomeEmail(user.email, user.name);
+      } catch (emailErr) {
+        logger.error(`[AuthController] Welcome email failed for ${user.email}: ${emailErr.message}`);
+      }
+      try {
+        await sendVerificationEmail(user.email, verificationToken);
+      } catch (emailErr) {
+        logger.error(`[AuthController] Verification email failed for ${user.email}: ${emailErr.message}`);
+      }
     }
 
     // 6. Generate session tokens
@@ -100,6 +130,12 @@ export const registerUser = async (req, res, next) => {
       success: true,
       accessToken,
       refreshToken,
+      ...(!emailDeliveryEnabled
+        ? {
+            emailDeliveryEnabled: false,
+            message: 'Account created successfully. Email verification is unavailable in this environment, and your workspace is ready with password sign-in.',
+          }
+        : {}),
       user: {
         id: user._id,
         name: user.name,
@@ -146,6 +182,16 @@ export const loginUser = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
 
+    // When outbound email/SMTP is disabled (e.g. Render Free production), authenticate directly with password + JWT
+    if (!isSmtpEnabled()) {
+      const sessionPayload = await issueLoginSession(user, req);
+      return res.json({
+        ...sessionPayload,
+        requiresOtp: false,
+        emailDeliveryEnabled: false,
+      });
+    }
+
     // Generate secure 6-digit OTP
     const plainOtp = Math.floor(100000 + Math.random() * 900000).toString();
     const hashed = hashOtp(plainOtp);
@@ -189,6 +235,14 @@ export const loginUser = async (req, res, next) => {
 // @route   POST /api/auth/verify-otp
 // @access  Public
 export const verifyOtp = async (req, res, next) => {
+  if (!isSmtpEnabled()) {
+    return res.status(503).json({
+      success: false,
+      code: 'EMAIL_SERVICE_UNAVAILABLE',
+      message: 'Email OTP verification is unavailable in this environment. Please sign in with your email and password.',
+    });
+  }
+
   const { email, otp } = req.body;
 
   if (!email || !otp) {
@@ -225,32 +279,8 @@ export const verifyOtp = async (req, res, next) => {
     user.loginOtpAttempts = 0;
     await user.save();
 
-    // Generate JWT access & refresh tokens
-    const accessToken = generateAccessToken(user._id);
-    const refreshToken = await generateRefreshToken(user._id);
-
-    // Security event & notification
-    await SecurityEvent.create({
-      user: user._id,
-      email: user.email,
-      eventType: 'LOGIN_SUCCESS',
-      status: 'SUCCESS',
-      userAgent: req.headers['user-agent'] || '',
-      ipAddress: req.ip || '127.0.0.1',
-    }).catch(err => logger.error(`Security logging error: ${err.message}`));
-
-    res.json({
-      success: true,
-      accessToken,
-      refreshToken,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        isVerified: user.isVerified,
-      },
-    });
+    const sessionPayload = await issueLoginSession(user, req);
+    res.json(sessionPayload);
   } catch (error) {
     next(error);
   }
@@ -260,6 +290,14 @@ export const verifyOtp = async (req, res, next) => {
 // @route   POST /api/auth/resend-otp
 // @access  Public
 export const resendOtp = async (req, res, next) => {
+  if (!isSmtpEnabled()) {
+    return res.status(503).json({
+      success: false,
+      code: 'EMAIL_SERVICE_UNAVAILABLE',
+      message: 'Email OTP delivery is unavailable in this environment. Please sign in with your email and password.',
+    });
+  }
+
   const { email } = req.body;
 
   if (!email) return res.status(400).json({ success: false, message: 'Email is required' });
@@ -373,6 +411,14 @@ export const verifyEmail = async (req, res, next) => {
 // @route   POST /api/auth/forgot-password
 // @access  Public
 export const forgotPassword = async (req, res, next) => {
+  if (!isSmtpEnabled()) {
+    return res.status(503).json({
+      success: false,
+      code: 'EMAIL_SERVICE_UNAVAILABLE',
+      message: 'Password reset emails are currently unavailable in this environment. Please contact your workspace administrator for assistance.',
+    });
+  }
+
   const { email } = req.body;
 
   try {

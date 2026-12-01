@@ -22,10 +22,17 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBackToLogin }) => {
     try {
       const res = await api.post('/auth/forgot-password', { email });
       if (res.data.success) {
-        setMessage('A password reset link has been dispatched to your email address.');
+        setMessage(
+          res.data.message || 'If an account exists for this email, a password reset link has been sent.'
+        );
+      } else {
+        setError(res.data?.message || 'Unable to process password reset request.');
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Something went wrong. Please try again.');
+      setError(
+        err.response?.data?.message ||
+          'Password reset is currently unavailable. Please contact your workspace administrator.'
+      );
     } finally {
       setLoading(false);
     }

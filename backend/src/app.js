@@ -8,6 +8,7 @@ import limiter from './middleware/rateLimiter.js';
 import { requireDatabase } from './middleware/checkDbConnection.js';
 import { setupSwagger } from './config/swagger.js';
 import { healthCheck } from './database/index.js';
+import { isSmtpEnabled } from './services/emailService.js';
 
 // Route Imports
 import authRoutes from './routes/authRoutes.js';
@@ -116,12 +117,26 @@ app.get('/health/liveness', (req, res) => {
 // Readiness Check: Verifies dependent systems (e.g. MongoDB) are up
 app.get('/health/readiness', (req, res) => {
   const dbHealth = healthCheck();
-  const smtpConfigured = Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+  const smtpEnabled = isSmtpEnabled();
+  const smtpConfigured = smtpEnabled && Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+  const smtpStatus = smtpEnabled
+    ? {
+        enabled: true,
+        configured: smtpConfigured,
+        host: process.env.EMAIL_HOST || 'smtp.gmail.com',
+        port: process.env.EMAIL_PORT || 587,
+      }
+    : { enabled: false, configured: false, mode: 'disabled' };
   if (dbHealth.status === 'UP') {
-    res.status(200).json({ status: 'UP', database: dbHealth, smtp: { configured: smtpConfigured, host: process.env.EMAIL_HOST || 'smtp.gmail.com', port: process.env.EMAIL_PORT || 587 } });
+    res.status(200).json({ status: 'UP', database: dbHealth, smtp: smtpStatus });
   } else {
     logger.warn('Readiness probe failed: Database offline');
-    res.status(503).json({ status: 'DOWN', message: 'Service Unavailable (Database offline)', database: dbHealth, smtp: { configured: smtpConfigured } });
+    res.status(503).json({
+      status: 'DOWN',
+      message: 'Service Unavailable (Database offline)',
+      database: dbHealth,
+      smtp: smtpStatus,
+    });
   }
 });
 

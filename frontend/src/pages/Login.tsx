@@ -109,9 +109,16 @@ const Login: React.FC<LoginProps> = ({
         setTimeout(() => {
           updateUser(res.data.user);
         }, shouldReduceMotion ? 0 : 520);
+      } else {
+        setError(res.data?.message || 'Unable to sign in. Please try again.');
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Invalid email or password.');
+      setError(
+        err.response?.data?.message ||
+          (!err.response
+            ? 'Unable to reach the server. Please try again.'
+            : 'Invalid email or password.')
+      );
     } finally {
       setLoading(false);
     }
@@ -141,7 +148,12 @@ const Login: React.FC<LoginProps> = ({
         }, shouldReduceMotion ? 0 : 520);
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Invalid OTP code. Verification failed.');
+      setError(
+        err.response?.data?.message ||
+          (!err.response
+            ? 'Unable to reach the server. Please try again.'
+            : 'Invalid OTP code. Verification failed.')
+      );
     } finally {
       setLoading(false);
     }
@@ -159,9 +171,14 @@ const Login: React.FC<LoginProps> = ({
         setInfoMsg(res.data.message || 'A new 6-digit OTP code has been sent.');
         setCountdown(45);
         setCanResend(false);
+      } else {
+        setError(res.data?.message || 'Failed to resend OTP.');
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to resend OTP.');
+      setError(
+        err.response?.data?.message ||
+          'Unable to send verification code right now. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
