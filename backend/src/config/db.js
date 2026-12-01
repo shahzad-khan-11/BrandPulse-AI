@@ -1,7 +1,8 @@
-import { connect } from '../database/index.js';
+import { connect, disconnect } from '../database/index.js';
 
 const connectDB = async () => {
-  await connect();
+  return connect();
 };
 
+export { disconnect as disconnectDB };
 export default connectDB;

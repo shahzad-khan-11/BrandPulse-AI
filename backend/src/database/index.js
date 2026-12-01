@@ -9,6 +9,9 @@ const connectionState = {
   3: 'disconnecting',
 };
 
+const INITIAL_RETRY_DELAY_MS = 2000;
+const MAX_RETRY_DELAY_MS = 60000;
+
 // Sanitizes MongoDB URI to prevent leaking user credentials in logs
 export const sanitizeMongoUri = (uri) => {
   if (!uri) return 'none';
@@ -24,73 +27,148 @@ export const sanitizeMongoUri = (uri) => {
 
 let listenersAttached = false;
 let reconnectTimer = null;
+let activeConnectPromise = null;
+let reconnectAttempts = 0;
+let lastConnectionError = null;
+let isShuttingDown = false;
+
+const getConnectOptions = () => ({
+  serverSelectionTimeoutMS: 10000,
+  connectTimeoutMS: 10000,
+  socketTimeoutMS: 45000,
+  family: 4, // Prefer IPv4 to avoid IPv6 ENETUNREACH on PaaS containers
+  bufferCommands: false, // Fail fast on queries when DB is disconnected instead of buffering
+  autoIndex: true,
+});
+
+const clearReconnectTimer = () => {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+};
+
+const scheduleReconnect = () => {
+  if (isShuttingDown || reconnectTimer || mongoose.connection.readyState === 1) {
+    return;
+  }
+
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    return;
+  }
+
+  const exponent = Math.min(reconnectAttempts, 5);
+  const baseDelay = Math.min(INITIAL_RETRY_DELAY_MS * 2 ** exponent, MAX_RETRY_DELAY_MS);
+  const jitter = Math.floor(Math.random() * 500);
+  const delayMs = baseDelay + jitter;
+  reconnectAttempts += 1;
+
+  logger.warn(
+    `[Database] Scheduling MongoDB reconnect attempt #${reconnectAttempts} in ${delayMs}ms...`
+  );
+
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null;
+    if (isShuttingDown || mongoose.connection.readyState === 1) {
+      return;
+    }
+    await connect();
+  }, delayMs);
+
+  reconnectTimer.unref();
+};
+
+const attachListeners = () => {
+  if (listenersAttached) return;
+  listenersAttached = true;
+
+  mongoose.connection.on('connected', () => {
+    reconnectAttempts = 0;
+    lastConnectionError = null;
+    clearReconnectTimer();
+    logger.info(
+      `Mongoose connection successfully established (${sanitizeMongoUri(process.env.MONGODB_URI)}).`
+    );
+  });
+
+  mongoose.connection.on('error', (err) => {
+    lastConnectionError = err.message;
+    logger.error(`Mongoose connection error: ${err.message}`);
+  });
+
+  mongoose.connection.on('disconnected', () => {
+    if (isShuttingDown) {
+      logger.info('Mongoose connection closed cleanly.');
+      return;
+    }
+    logger.warn('Mongoose connection disconnected. Scheduling exponential backoff reconnect...');
+    scheduleReconnect();
+  });
+};
 
 /**
- * Database Connection Manager
+ * Database Connection Manager with single in-flight guard and exponential backoff retry.
  */
 export const connect = async () => {
   const uri = process.env.MONGODB_URI;
   if (!uri) {
+    lastConnectionError = 'MONGODB_URI environment variable is missing';
     logger.error('MONGODB_URI environment variable is missing.');
-    return;
+    return false;
   }
 
-  // Set mongoose options
+  isShuttingDown = false;
+
+  // Avoid duplicate connections if already connected or connecting
+  if (mongoose.connection.readyState === 1) {
+    return true;
+  }
+  if (activeConnectPromise) {
+    return activeConnectPromise;
+  }
+
   mongoose.set('strictQuery', true);
+  mongoose.set('bufferCommands', false);
+  attachListeners();
 
-  if (!listenersAttached) {
-    listenersAttached = true;
-
-    // Monitor connection events
-    mongoose.connection.on('connected', () => {
-      logger.info(`Mongoose connection successfully established (${sanitizeMongoUri(uri)}).`);
-      if (reconnectTimer) {
-        clearInterval(reconnectTimer);
-        reconnectTimer = null;
-      }
-    });
-
-    mongoose.connection.on('error', (err) => {
-      logger.error(`Mongoose connection error: ${err.message}`);
-    });
-
-    mongoose.connection.on('disconnected', () => {
-      logger.warn('Mongoose connection disconnected. Attempting reconnect...');
-    });
-  }
-
-  try {
-    await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 10000,
-      bufferCommands: false, // Fail fast on queries when DB is disconnected instead of buffering
-      autoIndex: true, // Auto-build indexes in development/test
-    });
-  } catch (error) {
-    logger.error(`Initial MongoDB connection failed: ${error.message}`);
-    logger.warn('Running backend server without database. Database-dependent endpoints will return HTTP 503.');
-
-    // Schedule background reconnection attempts without spamming logs
-    if (!reconnectTimer) {
-      reconnectTimer = setInterval(async () => {
-        if (mongoose.connection.readyState === 0) {
-          try {
-            await mongoose.connect(process.env.MONGODB_URI || uri, {
-              serverSelectionTimeoutMS: 10000,
-              bufferCommands: false,
-              autoIndex: true,
-            });
-          } catch {
-            // Silently keep retry timer active
-          }
-        }
-      }, 15000);
-      reconnectTimer.unref();
+  activeConnectPromise = (async () => {
+    try {
+      await mongoose.connect(uri, getConnectOptions());
+      reconnectAttempts = 0;
+      lastConnectionError = null;
+      clearReconnectTimer();
+      return true;
+    } catch (error) {
+      lastConnectionError = error.message;
+      logger.error(`MongoDB connection attempt failed: ${error.message}`);
+      logger.warn(
+        'Database-dependent endpoints will return HTTP 503 until MongoDB connection recovers.'
+      );
+      scheduleReconnect();
+      return false;
+    } finally {
+      activeConnectPromise = null;
     }
+  })();
+
+  return activeConnectPromise;
+};
+
+/**
+ * Cleanly closes the MongoDB connection and cancels pending reconnect timers.
+ */
+export const disconnect = async () => {
+  isShuttingDown = true;
+  clearReconnectTimer();
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
   }
 };
+
 /**
- * Health check utility returning status of database connection
- * 
+ * Health check utility returning accurate status of database connection (without exposing credentials).
+ *
  * @returns {object} Health statistics
  */
 export const healthCheck = () => {
@@ -98,16 +176,19 @@ export const healthCheck = () => {
   return {
     status: state === 1 ? 'UP' : 'DOWN',
     state: connectionState[state] || 'unknown',
+    readyState: state,
     host: mongoose.connection.host || 'none',
     dbName: mongoose.connection.name || 'none',
+    reconnectAttempts,
+    ...(state !== 1 && lastConnectionError ? { lastError: lastConnectionError } : {}),
   };
 };
 
 /**
  * Database Transaction Wrapper (future-ready)
- * Automatically starts a session, runs callback inside transaction, commits, 
+ * Automatically starts a session, runs callback inside transaction, commits,
  * and aborts on exception. Note: Requires replica-set to run successfully.
- * 
+ *
  * @param {function} callback Async transaction operations callback
  */
 export const withTransaction = async (callback) => {

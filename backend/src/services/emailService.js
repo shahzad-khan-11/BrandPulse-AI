@@ -1,34 +1,145 @@
+import dns from 'node:dns';
+import net from 'node:net';
 import nodemailer from 'nodemailer';
 import logger from '../config/logger.js';
 
-let transporter = null;
+// Prefer IPv4 DNS resolution so Node.js avoids unreachable IPv6 SMTP sockets
+dns.setDefaultResultOrder('ipv4first');
 
-const getTransporter = () => {
+const TRANSPORTER_CACHE_TTL_MS = 5 * 60 * 1000;
+const TRANSIENT_SMTP_CODES = new Set([
+  'ENETUNREACH',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'EAI_AGAIN',
+  'ESOCKET',
+  'ECONNECTION',
+]);
+
+let transporter = null;
+let transporterCreatedAt = 0;
+let transporterConfigKey = '';
+
+/**
+ * Resolves the configured SMTP host to an IPv4 address while preserving the
+ * original hostname as TLS servername (SNI) for STARTTLS certificate validation.
+ */
+export const resolveSmtpTarget = async (hostname) => {
+  if (!hostname || net.isIP(hostname)) {
+    return {
+      connectHost: hostname,
+      servername: hostname,
+      family: net.isIP(hostname) || 4,
+    };
+  }
+
+  try {
+    const lookedUp = await dns.promises.lookup(hostname, { family: 4 });
+    if (lookedUp?.address) {
+      return {
+        connectHost: lookedUp.address,
+        servername: hostname,
+        family: 4,
+      };
+    }
+  } catch (lookupErr) {
+    try {
+      const records = await dns.promises.resolve4(hostname);
+      if (Array.isArray(records) && records.length > 0) {
+        return {
+          connectHost: records[0],
+          servername: hostname,
+          family: 4,
+        };
+      }
+    } catch {
+      logger.warn(
+        `[EmailService] IPv4 DNS lookup fallback for ${hostname}: ${lookupErr.message}`
+      );
+    }
+  }
+
+  return {
+    connectHost: hostname,
+    servername: hostname,
+    family: 4,
+  };
+};
+
+export const isTransientSmtpError = (err) => {
+  if (!err) return false;
+  if (err.code && TRANSIENT_SMTP_CODES.has(err.code)) return true;
+  if (typeof err.responseCode === 'number' && err.responseCode >= 400 && err.responseCode < 500) {
+    return true;
+  }
+  const msg = String(err.message || '');
+  return /ENETUNREACH|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|EAI_AGAIN|socket close|Greeting never received/i.test(
+    msg
+  );
+};
+
+const resetTransporter = () => {
+  if (transporter && typeof transporter.close === 'function') {
+    try {
+      transporter.close();
+    } catch {
+      // ignore close errors
+    }
+  }
+  transporter = null;
+  transporterCreatedAt = 0;
+  transporterConfigKey = '';
+};
+
+const getTransporter = async (forceRefresh = false) => {
   const host = process.env.EMAIL_HOST || 'smtp.gmail.com';
   const port = parseInt(process.env.EMAIL_PORT || '587', 10);
-  const secure = process.env.EMAIL_SECURE === 'true'; // false for 587 (STARTTLS)
+  const secure = process.env.EMAIL_SECURE === 'true'; // false for port 587 (STARTTLS)
   const user = process.env.EMAIL_USER;
   const pass = process.env.EMAIL_PASS;
 
   if (!user || !pass) {
-    logger.warn('[EmailService] ⚠️ EMAIL_USER or EMAIL_PASS environment variable is not configured. Email delivery will fail.');
+    logger.warn(
+      '[EmailService] ⚠️ EMAIL_USER or EMAIL_PASS environment variable is not configured. Email delivery will fail.'
+    );
   }
 
-  if (!transporter) {
-    transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure,
-      auth: {
-        user,
-        pass,
-      },
-      tls: {
-        rejectUnauthorized: false,
-      },
-    });
+  const configKey = `${host}:${port}:${secure}:${user || ''}`;
+  const isExpired = Date.now() - transporterCreatedAt > TRANSPORTER_CACHE_TTL_MS;
+
+  if (!forceRefresh && transporter && !isExpired && transporterConfigKey === configKey) {
+    return transporter;
   }
 
+  if (forceRefresh || isExpired || transporterConfigKey !== configKey) {
+    resetTransporter();
+  }
+
+  const target = await resolveSmtpTarget(host);
+
+  transporter = nodemailer.createTransport({
+    host: target.connectHost,
+    port,
+    secure,
+    requireTLS: !secure && port === 587,
+    family: 4,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+    auth: {
+      user,
+      pass,
+    },
+    tls: {
+      servername: target.servername,
+      rejectUnauthorized: process.env.EMAIL_TLS_REJECT_UNAUTHORIZED !== 'false',
+    },
+  });
+
+  transporterCreatedAt = Date.now();
+  transporterConfigKey = configKey;
   return transporter;
 };
 
@@ -37,7 +148,7 @@ const getTransporter = () => {
  */
 export const verifySmtpConnection = async () => {
   try {
-    const transport = getTransporter();
+    const transport = await getTransporter(true);
     await transport.verify();
     return true;
   } catch (error) {
@@ -54,8 +165,7 @@ const getSender = () => {
   return `BrandPulse AI <${user}>`;
 };
 
-const sendEmail = async (mailOptions, retries = 1) => {
-  const transport = getTransporter();
+const sendEmail = async (mailOptions, retries = 2) => {
   const sender = getSender();
 
   const options = {
@@ -73,6 +183,7 @@ const sendEmail = async (mailOptions, retries = 1) => {
 
   for (let attempt = 1; attempt <= retries + 1; attempt++) {
     try {
+      const transport = await getTransporter(attempt > 1);
       const info = await transport.sendMail(options);
       logger.info(
         `[EmailService] ✅ Email delivered via Gmail SMTP | to=${options.to} | subject="${options.subject}" | messageId=${info?.messageId}`
@@ -82,12 +193,17 @@ const sendEmail = async (mailOptions, retries = 1) => {
       logger.error(
         `[EmailService] ❌ Send attempt ${attempt}/${retries + 1} failed | to=${options.to} | error=${err.message}`
       );
-      if (attempt <= retries) {
-        const delay = attempt * 2000;
+
+      const shouldRetry = attempt <= retries && isTransientSmtpError(err);
+      if (shouldRetry) {
+        resetTransporter();
+        const delay = 2000 * 2 ** (attempt - 1);
         logger.info(`[EmailService] ⏳ Retrying in ${delay}ms...`);
         await new Promise((r) => setTimeout(r, delay));
       } else {
-        logger.error(`[EmailService] 💀 All ${retries + 1} attempts failed for ${options.to}. Email NOT delivered.`);
+        logger.error(
+          `[EmailService] 💀 Delivery failed for ${options.to} after ${attempt} attempt(s).`
+        );
         throw err;
       }
     }
