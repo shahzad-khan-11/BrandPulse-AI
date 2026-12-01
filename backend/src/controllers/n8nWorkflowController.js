@@ -2,7 +2,7 @@ import { analyzeRegionalContent } from '../services/aiService.js';
 import { resolveLocationForMention } from '../services/locationService.js';
 import { analyzeMentionThreats } from '../services/threatService.js';
 import { generateAIReportSummary, calculateReportStats, exportReportToPDF } from '../services/reportService.js';
-import { sendCustomEmail } from '../services/emailService.js';
+import { isSmtpEnabled, sendCustomEmail } from '../services/emailService.js';
 import ExecutiveReport from '../models/ExecutiveReport.js';
 import WorkflowLog from '../models/WorkflowLog.js';
 import Notification from '../models/Notification.js';
@@ -109,6 +109,14 @@ export const sendEmail = async (req, res, next) => {
       } else {
         logger.warn(`Email attachment report not found for id: ${reportId}`);
       }
+    }
+
+    if (!isSmtpEnabled()) {
+      return res.status(503).json({
+        success: false,
+        code: 'EMAIL_SERVICE_UNAVAILABLE',
+        message: 'Email delivery is currently unavailable in this environment.',
+      });
     }
 
     const result = await sendCustomEmail(to, subject, html, attachments);

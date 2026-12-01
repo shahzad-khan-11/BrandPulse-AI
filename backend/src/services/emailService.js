@@ -29,6 +29,10 @@ let transporterConfigKey = '';
  * Local development (NODE_ENV !== 'production') keeps SMTP enabled unchanged.
  */
 export const isSmtpEnabled = () => {
+  // Never allow SMTP in production (Render Free blocks outbound SMTP ports 25, 465, 587)
+  if (process.env.NODE_ENV === 'production') {
+    return false;
+  }
   const explicit = process.env.SMTP_ENABLED?.trim().toLowerCase();
   if (explicit === 'false' || explicit === '0') {
     return false;
@@ -36,7 +40,7 @@ export const isSmtpEnabled = () => {
   if (explicit === 'true' || explicit === '1') {
     return true;
   }
-  return process.env.NODE_ENV !== 'production';
+  return true;
 };
 
 /**
@@ -44,7 +48,7 @@ export const isSmtpEnabled = () => {
  * original hostname as TLS servername (SNI) for STARTTLS certificate validation.
  */
 export const resolveSmtpTarget = async (hostname) => {
-  if (!hostname || net.isIP(hostname)) {
+  if (!isSmtpEnabled() || !hostname || net.isIP(hostname)) {
     return {
       connectHost: hostname,
       servername: hostname,

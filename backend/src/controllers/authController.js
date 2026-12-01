@@ -4,7 +4,7 @@ import UserRepository from '../repositories/UserRepository.js';
 import RefreshTokenRepository from '../repositories/RefreshTokenRepository.js';
 import RoleRepository from '../repositories/RoleRepository.js';
 import OrganizationRepository from '../repositories/OrganizationRepository.js';
-import { isSmtpEnabled, sendWelcomeEmail, sendPasswordResetEmail, sendVerificationEmail, sendPasswordResetSuccessEmail, sendEmailVerifiedEmail, sendLoginNotificationEmail, sendLoginOtpEmail } from '../services/emailService.js';
+import { isSmtpEnabled, sendWelcomeEmail, sendPasswordResetEmail, sendVerificationEmail, sendPasswordResetSuccessEmail, sendEmailVerifiedEmail, sendLoginOtpEmail } from '../services/emailService.js';
 import { pushNotification } from '../services/notificationService.js';
 import SecurityEvent from '../models/SecurityEvent.js';
 import logger from '../config/logger.js';
@@ -382,6 +382,14 @@ export const logoutUser = async (req, res, next) => {
 // @route   POST /api/auth/verify-email
 // @access  Public
 export const verifyEmail = async (req, res, next) => {
+  if (!isSmtpEnabled()) {
+    return res.status(503).json({
+      success: false,
+      code: 'EMAIL_SERVICE_UNAVAILABLE',
+      message: 'Email verification is currently unavailable in this environment.',
+    });
+  }
+
   const { token } = req.body;
 
   try {
@@ -456,6 +464,14 @@ export const forgotPassword = async (req, res, next) => {
 // @route   POST /api/auth/reset-password
 // @access  Public
 export const resetPassword = async (req, res, next) => {
+  if (!isSmtpEnabled()) {
+    return res.status(503).json({
+      success: false,
+      code: 'EMAIL_SERVICE_UNAVAILABLE',
+      message: 'Password reset via email is currently unavailable in this environment. Please contact your workspace administrator for assistance.',
+    });
+  }
+
   const { token, password } = req.body;
 
   try {

@@ -10,11 +10,14 @@ import {
   loginUser,
   verifyOtp,
   resendOtp,
+  verifyEmail,
   forgotPassword,
   resetPassword,
 } from '../controllers/authController.js';
+import { sendEmail as sendEmailWorkflow } from '../controllers/n8nWorkflowController.js';
 import {
   isSmtpEnabled,
+  resolveSmtpTarget,
   verifySmtpConnection,
   sendLoginOtpEmail,
   sendWelcomeEmail,
@@ -92,10 +95,18 @@ const runTests = async () => {
 
       process.env.SMTP_ENABLED = 'true';
       process.env.NODE_ENV = 'production';
-      assert.equal(isSmtpEnabled(), true, 'Explicit SMTP_ENABLED=true must enable SMTP');
+      assert.equal(
+        isSmtpEnabled(),
+        false,
+        'NODE_ENV=production must never accidentally enable SMTP even if SMTP_ENABLED=true'
+      );
+
+      process.env.SMTP_ENABLED = 'true';
+      process.env.NODE_ENV = 'development';
+      assert.equal(isSmtpEnabled(), true, 'Local development with SMTP_ENABLED=true must enable SMTP');
     }
 
-    // 2. Production mode: zero SMTP initialization, verification, or retries
+    // 2. Production mode: zero SMTP initialization, DNS lookup, verification, or retries
     {
       process.env.NODE_ENV = 'production';
       process.env.SMTP_ENABLED = 'false';
@@ -110,6 +121,10 @@ const runTests = async () => {
         dnsLookupCalls += 1;
         throw new Error('SMTP DNS lookup must never run in production');
       };
+
+      const targetRes = await resolveSmtpTarget('smtp.gmail.com');
+      assert.equal(targetRes.connectHost, 'smtp.gmail.com');
+      assert.equal(dnsLookupCalls, 0, 'resolveSmtpTarget must skip DNS lookups in production');
 
       const verified = await verifySmtpConnection();
       assert.equal(verified, false);
@@ -268,6 +283,35 @@ const runTests = async () => {
       assert.equal(fpRes.statusCode, 503);
       assert.equal(fpRes.body.code, 'EMAIL_SERVICE_UNAVAILABLE');
       assert.equal(fpRes.body.message.toLowerCase().includes('sent'), false);
+
+      const veRes = createMockRes();
+      await verifyEmail(createMockReq({ token: 'some-token' }), veRes, (e) => {
+        throw e;
+      });
+      assert.equal(veRes.statusCode, 503);
+      assert.equal(veRes.body.code, 'EMAIL_SERVICE_UNAVAILABLE');
+
+      const rpRes = createMockRes();
+      await resetPassword(
+        createMockReq({ token: 'some-token', password: 'NewPassword123!' }),
+        rpRes,
+        (e) => {
+          throw e;
+        }
+      );
+      assert.equal(rpRes.statusCode, 503);
+      assert.equal(rpRes.body.code, 'EMAIL_SERVICE_UNAVAILABLE');
+
+      const n8nEmailRes = createMockRes();
+      await sendEmailWorkflow(
+        createMockReq({ to: 'prod@example.com', subject: 'Test', html: '<p>Hi</p>' }),
+        n8nEmailRes,
+        (e) => {
+          throw e;
+        }
+      );
+      assert.equal(n8nEmailRes.statusCode, 503);
+      assert.equal(n8nEmailRes.body.code, 'EMAIL_SERVICE_UNAVAILABLE');
 
       // 3f. Express /health/readiness & /api/contact in production mode (no socket needed)
       const findRouteHandler = (routerStack, targetPath, method) => {
