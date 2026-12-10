@@ -4,6 +4,7 @@ import Brand from '../models/Brand.js';
 import BrandMention from '../models/BrandMention.js';
 import ExecutiveReport from '../models/ExecutiveReport.js';
 import { buildTenantScope } from '../utils/tenantScope.js';
+import { isSmtpEnabled } from '../services/emailService.js';
 
 // GET /api/settings
 export const getSettings = async (req, res, next) => {
@@ -23,6 +24,7 @@ export const getSettings = async (req, res, next) => {
     const security = {
       activeSessions: 1,
       twoFactorEnabled: false,
+      emailServiceAvailable: isSmtpEnabled(),
       lastLogin: user.lastLogin ? user.lastLogin.toISOString() : null,
       lastLoginDays,
       passwordLastChangedDays: passwordDays,

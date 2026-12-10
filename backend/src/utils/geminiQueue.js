@@ -17,7 +17,12 @@ class GeminiQueue {
    * @returns {Promise<any>}
    */
   async enqueue(requestFn, options = {}) {
-    const { label = 'Gemini Request', retries = 3, initialDelay = 1500 } = options;
+    const {
+      label = 'Gemini Request',
+      retries = 3,
+      initialDelay = 1500,
+      timeoutMs = 22000,
+    } = options;
 
     return new Promise((resolve, reject) => {
       this.queue.push({
@@ -26,6 +31,7 @@ class GeminiQueue {
         retries,
         currentAttempt: 1,
         delay: initialDelay,
+        timeoutMs,
         resolve,
         reject
       });
@@ -51,9 +57,26 @@ class GeminiQueue {
 
     logger.info(`[Gemini Queue] Executing task "${task.label}" (Active tasks: ${this.activeCount}, Queue length: ${this.queue.length})`);
 
+    const runWithTimeout = (fn, ms) =>
+      new Promise((res, rej) => {
+        const timer = setTimeout(() => rej(new Error(`Gemini request timed out after ${ms}ms`)), ms);
+        Promise.resolve()
+          .then(fn)
+          .then(
+            (val) => {
+              clearTimeout(timer);
+              res(val);
+            },
+            (err) => {
+              clearTimeout(timer);
+              rej(err);
+            }
+          );
+      });
+
     const executeTask = async () => {
       try {
-        const result = await task.requestFn();
+        const result = await runWithTimeout(task.requestFn, task.timeoutMs);
         this.activeCount--;
         task.resolve(result);
         this.processNext();

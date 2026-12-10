@@ -36,6 +36,8 @@ const getConnectOptions = () => ({
   serverSelectionTimeoutMS: 10000,
   connectTimeoutMS: 10000,
   socketTimeoutMS: 45000,
+  maxPoolSize: 10,
+  minPoolSize: 1,
   family: 4, // Prefer IPv4 to avoid IPv6 ENETUNREACH on PaaS containers
   bufferCommands: false, // Fail fast on queries when DB is disconnected instead of buffering
   autoIndex: true,

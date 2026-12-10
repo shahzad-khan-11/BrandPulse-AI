@@ -9,15 +9,17 @@ dns.setDefaultResultOrder('ipv4first');
 
 const PORT = process.env.PORT || 5000;
 
-// Connect to Database and start server
+// Start HTTP server immediately so Render health probes succeed without waiting on DB handshake,
+// while establishing MongoDB connection concurrently (DB-backed routes guard via requireDatabase).
 const startServer = async () => {
   try {
-    // 1. Connect to MongoDB (exponential backoff retry remains active if initial attempt fails)
-    await connectDB();
+    const dbConnectPromise = connectDB().catch((err) => {
+      logger.error(`[Server] Initial DB connection error: ${err.message}`);
+      return false;
+    });
 
-    // 2. Start HTTP server
     const server = app.listen(PORT, () => {
-      logger.info(`Server is running in ${process.env.NODE_ENV} mode on port ${PORT}`);
+      logger.info(`Server is running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
     });
 
     const shutdown = async (signal) => {
@@ -32,6 +34,8 @@ const startServer = async () => {
 
     process.on('SIGTERM', () => shutdown('SIGTERM'));
     process.on('SIGINT', () => shutdown('SIGINT'));
+
+    await dbConnectPromise;
   } catch (error) {
     logger.error('Failed to start server:', error);
     process.exit(1);

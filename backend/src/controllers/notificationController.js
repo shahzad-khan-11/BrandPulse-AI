@@ -1,39 +1,47 @@
 import Notification from '../models/Notification.js';
-import logger from '../config/logger.js';
 
 // @desc    Get user notifications
 // @route   GET /api/notifications
 // @access  Private
 export const getNotifications = async (req, res, next) => {
   try {
-    const notifications = await Notification.find({
+    const query = {
       userId: req.user._id,
-      isDeleted: { $ne: true }
-    });
+      isDeleted: { $ne: true },
+    };
+    if (req.query.brandId && req.query.brandId !== 'all') {
+      query.brandId = req.query.brandId;
+    }
+    if (req.query.severity && req.query.severity !== 'all') {
+      query.priority = String(req.query.severity).toUpperCase();
+    }
 
-    const priorityWeight = { 'HIGH': 3, 'MEDIUM': 2, 'LOW': 1, 'INFO': 0 };
+    const [notifications, unreadCount] = await Promise.all([
+      Notification.find(query)
+        .sort({ isRead: 1, createdAt: -1 })
+        .limit(100)
+        .lean(),
+      Notification.countDocuments({ ...query, isRead: false }),
+    ]);
+
+    const priorityWeight = { HIGH: 3, MEDIUM: 2, LOW: 1, INFO: 0 };
     notifications.sort((a, b) => {
-      // 1. Sort by Unread first (isRead false comes before true)
       if (a.isRead !== b.isRead) {
         return a.isRead ? 1 : -1;
       }
-      // 2. Sort by priority weight descending
       const pA = priorityWeight[a.priority] || 0;
       const pB = priorityWeight[b.priority] || 0;
       if (pA !== pB) {
         return pB - pA;
       }
-      // 3. Sort by createdAt descending (newest first)
       return new Date(b.createdAt) - new Date(a.createdAt);
     });
-
-    const unreadCount = notifications.filter(n => !n.isRead).length;
 
     res.json({
       success: true,
       count: notifications.length,
       unreadCount,
-      data: notifications
+      data: notifications,
     });
   } catch (error) {
     next(error);

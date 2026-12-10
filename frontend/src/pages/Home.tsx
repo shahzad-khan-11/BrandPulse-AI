@@ -1,47 +1,76 @@
-import React, { useState } from 'react';
-import { EnterpriseModal } from '../components/EnterpriseOverlays';
-import { Button } from '../components/ui';
+import React, { Suspense, lazy, useState } from 'react';
+import { Button, Modal } from '../components/ui';
 import { usePublicStats } from '../hooks/usePublicStats';
 import { PublicNavbar } from '../components/home/PublicNavbar';
 import { HeroSection } from '../components/home/HeroSection';
-import { MultiSourceSection } from '../components/home/MultiSourceSection';
-import { AiIntelligenceSection } from '../components/home/AiIntelligenceSection';
-import { AnalyticsPreviewSection } from '../components/home/AnalyticsPreviewSection';
-import { CompetitorSection } from '../components/home/CompetitorSection';
-import { HowItWorksSection } from '../components/home/HowItWorksSection';
-import { FeaturesSection } from '../components/home/FeaturesSection';
-import { BenefitsSection } from '../components/home/BenefitsSection';
-import { FinalCtaSection } from '../components/home/FinalCtaSection';
+import { ProductShowcaseSection } from '../components/home/ProductShowcaseSection';
 import { PublicFooter, type FooterDocTopic } from '../components/home/PublicFooter';
+
+const FeaturesSection = lazy(() =>
+  import('../components/home/FeaturesSection').then((m) => ({ default: m.FeaturesSection }))
+);
+const CopilotShowcaseSection = lazy(() =>
+  import('../components/home/CopilotShowcaseSection').then((m) => ({
+    default: m.CopilotShowcaseSection,
+  }))
+);
+const HowItWorksSection = lazy(() =>
+  import('../components/home/HowItWorksSection').then((m) => ({
+    default: m.HowItWorksSection,
+  }))
+);
+const SentimentIntelligenceSection = lazy(() =>
+  import('../components/home/SentimentIntelligenceSection').then((m) => ({
+    default: m.SentimentIntelligenceSection,
+  }))
+);
+const AboutSection = lazy(() =>
+  import('../components/home/AboutSection').then((m) => ({ default: m.AboutSection }))
+);
+const FinalCtaSection = lazy(() =>
+  import('../components/home/FinalCtaSection').then((m) => ({ default: m.FinalCtaSection }))
+);
 
 export interface HomeProps {
   onSignInClick: () => void;
   onGetStartedClick: () => void;
+  introRevealed?: boolean;
 }
 
 const TOPIC_CONTENT: Record<FooterDocTopic, { title: string; body: string }> = {
   about: {
     title: 'About BrandPulse AI',
-    body: 'BrandPulse AI is a multi-brand intelligence and reputation management platform designed to help teams monitor brand conversations, evaluate sentiment and emotion with AI, compare market positioning, and act on emerging risks.',
+    body: 'BrandPulse AI is an AI-powered brand reputation monitoring and sentiment analysis platform built to help teams consolidate available brand conversations, detect emerging risks, and brief leadership clearly.',
   },
   contact: {
-    title: 'Contact BrandPulse AI',
-    body: 'Create a workspace account or sign in to access in-app workspace support, configuration assistance, and your AI Copilot.',
+    title: 'Contact & Workspace Support',
+    body: 'Create an account or sign in to access in-app workspace settings, integration diagnostics, and your organization-scoped AI Copilot.',
   },
   privacy: {
     title: 'Privacy Policy',
-    body: 'BrandPulse AI processes workspace brand data strictly within authorized organization boundaries. Public homepage analytics aggregate only explicitly public datasets with automated PII redaction and never expose private tenant records or credentials.',
+    body: 'BrandPulse AI isolates brand data strictly within authorized organization boundaries. Public homepage previews only display explicitly public aggregate datasets when available and never expose private workspace records.',
   },
   terms: {
     title: 'Terms of Use',
-    body: 'Use of BrandPulse AI monitoring pipelines, executive reporting tools, and API integrations is governed by your workspace access terms and applicable platform policies.',
+    body: 'Use of BrandPulse AI monitoring pipelines, sentiment analytics, executive reporting tools, and external API integrations is governed by your organization workspace access terms and connected provider policies.',
   },
 };
 
+const SectionSkeleton: React.FC = () => (
+  <div className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+    <div className="h-48 rounded-3xl bp-skeleton border border-[#E2E8F0] dark:border-[#293044]" />
+  </div>
+);
+
 /**
- * BrandPulse AI public multi-brand intelligence homepage.
+ * Redesigned BrandPulse AI public homepage — cinematic typography,
+ * interactive Intelligence Core, dual Light/Dark design system, and lazy-loaded sections.
  */
-const Home: React.FC<HomeProps> = ({ onSignInClick, onGetStartedClick }) => {
+const Home: React.FC<HomeProps> = ({
+  onSignInClick,
+  onGetStartedClick,
+  introRevealed = true,
+}) => {
   const [footerTopic, setFooterTopic] = useState<FooterDocTopic | null>(null);
   const { stats, loading, refreshing, error, lastUpdated, refresh } = usePublicStats(30);
 
@@ -53,8 +82,9 @@ const Home: React.FC<HomeProps> = ({ onSignInClick, onGetStartedClick }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F9FC] text-[#171A2B] font-sans selection:bg-[#F1EDFF] selection:text-[#6D4AFF]">
+    <div className="min-h-screen bg-[#F8F9FC] dark:bg-[#090D19] text-[#101321] dark:text-[#F8FAFC] font-body selection:bg-[#EDE9FE] selection:text-[#635BFF] dark:selection:bg-[#818CF8]/30 dark:selection:text-[#F8FAFC]">
       <PublicNavbar
+        revealed={introRevealed}
         onNavigateSection={scrollToSection}
         onSignInClick={onSignInClick}
         onGetStartedClick={onGetStartedClick}
@@ -62,14 +92,12 @@ const Home: React.FC<HomeProps> = ({ onSignInClick, onGetStartedClick }) => {
 
       <main>
         <HeroSection
-          onExploreClick={() => scrollToSection('analytics-preview')}
-          onHowItWorksClick={() => scrollToSection('how-it-works')}
-          stats={stats}
-          loading={loading}
+          revealed={introRevealed}
+          onStartMonitoringClick={onGetStartedClick}
+          onExploreClick={() => scrollToSection('product')}
         />
-        <MultiSourceSection />
-        <AiIntelligenceSection />
-        <AnalyticsPreviewSection
+
+        <ProductShowcaseSection
           stats={stats}
           loading={loading}
           refreshing={refreshing}
@@ -77,41 +105,69 @@ const Home: React.FC<HomeProps> = ({ onSignInClick, onGetStartedClick }) => {
           lastUpdated={lastUpdated}
           onRefresh={() => refresh(true)}
         />
-        <CompetitorSection stats={stats} />
-        <HowItWorksSection />
-        <FeaturesSection />
-        <BenefitsSection />
-        <FinalCtaSection
-          onGetStartedClick={onGetStartedClick}
-          onExploreFeaturesClick={() => scrollToSection('features')}
-        />
+
+        <div id="features" className="scroll-mt-16">
+          <Suspense fallback={<SectionSkeleton />}>
+            <FeaturesSection />
+          </Suspense>
+        </div>
+
+        <div id="copilot" className="scroll-mt-16">
+          <Suspense fallback={<SectionSkeleton />}>
+            <CopilotShowcaseSection />
+          </Suspense>
+        </div>
+
+        <div id="how-it-works" className="scroll-mt-16">
+          <Suspense fallback={<SectionSkeleton />}>
+            <HowItWorksSection />
+          </Suspense>
+        </div>
+
+        <div id="sentiment-intelligence" className="scroll-mt-16">
+          <Suspense fallback={<SectionSkeleton />}>
+            <SentimentIntelligenceSection />
+          </Suspense>
+        </div>
+
+        <div id="about" className="scroll-mt-16">
+          <Suspense fallback={<SectionSkeleton />}>
+            <AboutSection />
+          </Suspense>
+        </div>
+
+        <Suspense fallback={<SectionSkeleton />}>
+          <FinalCtaSection
+            onStartMonitoringClick={onGetStartedClick}
+            onSignInClick={onSignInClick}
+          />
+        </Suspense>
       </main>
 
       <PublicFooter
         onNavigateSection={scrollToSection}
         onOpenTopic={(topic) => setFooterTopic(topic)}
+        onSignInClick={onSignInClick}
+        onGetStartedClick={onGetStartedClick}
       />
 
-      {/* Footer Information Modal */}
-      <EnterpriseModal
-        isOpen={Boolean(footerTopic)}
+      <Modal
+        open={Boolean(footerTopic)}
         onClose={() => setFooterTopic(null)}
         title={footerTopic ? TOPIC_CONTENT[footerTopic].title : ''}
-        maxWidthClass="max-w-md"
+        size="sm"
+        footer={
+          <Button variant="primary" size="sm" onClick={() => setFooterTopic(null)}>
+            Close
+          </Button>
+        }
       >
         {footerTopic && (
-          <div className="p-6 space-y-5 bg-[#FFFFFF]">
-            <p className="text-sm text-[#687087] leading-relaxed">
-              {TOPIC_CONTENT[footerTopic].body}
-            </p>
-            <div className="flex justify-end">
-              <Button variant="primary" size="sm" onClick={() => setFooterTopic(null)}>
-                Close
-              </Button>
-            </div>
-          </div>
+          <p className="text-sm text-[#64748B] dark:text-[#AAB4C8] leading-relaxed">
+            {TOPIC_CONTENT[footerTopic].body}
+          </p>
         )}
-      </EnterpriseModal>
+      </Modal>
     </div>
   );
 };

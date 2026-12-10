@@ -20,7 +20,10 @@ import {
   createReportCase,
   createRestrictionRecord,
   getReportCases,
-  clearDemoData
+  clearDemoData,
+  updateMention,
+  retryMentionAnalysis,
+  deleteMention,
 } from '../controllers/mentionController.js';
 import protect from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
@@ -38,6 +41,10 @@ router.get('/reports/cases', getReportCases);
 router.post('/:id/classification', updateClassification);
 router.post('/:id/report', createReportCase);
 router.post('/:id/restrict', createRestrictionRecord);
+router.post('/:id/retry-analysis', retryMentionAnalysis);
+router.route('/:id')
+  .put(updateMention)
+  .delete(deleteMention);
 
 // Reply Suite Endpoints
 router.post('/:id/generate-replies', generateReplies);

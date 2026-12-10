@@ -1,31 +1,48 @@
-/* eslint-disable react-hooks/exhaustive-deps */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import api from '../services/api';
-import { EnterpriseModal } from '../components/EnterpriseOverlays';
 import {
-  FileText, 
-  Download, 
-  Trash2, 
-  Plus, 
-  Building, 
-  Upload, 
-  Sparkles, 
-  Eye, 
-  RefreshCw, 
+  FileText,
+  Download,
+  Trash2,
+  Plus,
+  Building2,
+  Upload,
+  Sparkles,
+  Eye,
+  RefreshCw,
   Calendar,
   SlidersHorizontal,
   Target,
   MapPin,
-  CheckCircle,
-  BookOpen
+  ChevronDown,
 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  Modal,
+  PageHeader,
+  SearchableSelect,
+  Select,
+  SkeletonCard,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+  Tooltip,
+  useToast,
+} from '../components/ui';
+import { EASE_OUT_EXPO } from '../lib/motion';
 
 interface Brand {
   _id: string;
   name: string;
 }
 
-// Manual Upload Report model
 interface ManualReport {
   _id: string;
   name: string;
@@ -35,7 +52,6 @@ interface ManualReport {
   createdAt: string;
 }
 
-// Executive Intelligence Report models (Story 5)
 interface ExecutiveReport {
   _id: string;
   name: string;
@@ -78,14 +94,21 @@ interface ExecutiveReport {
   createdAt: string;
 }
 
+const getScoreVariant = (score: number): 'positive' | 'neutral' | 'negative' => {
+  if (score >= 70) return 'positive';
+  if (score >= 45) return 'neutral';
+  return 'negative';
+};
+
 const Reports: React.FC = () => {
+  const shouldReduceMotion = useReducedMotion();
+  const { success: toastSuccess, error: toastError, info: toastInfo } = useToast();
+
   const [brands, setBrands] = useState<Brand[]>([]);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('');
-  
-  // Tab control
   const [activeSubTab, setActiveSubTab] = useState<'executive' | 'manual'>('executive');
 
-  // Manual reports state
+  // Manual Upload Reports
   const [manualReports, setManualReports] = useState<ManualReport[]>([]);
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualName, setManualName] = useState('');
@@ -93,9 +116,10 @@ const Reports: React.FC = () => {
   const [manualFile, setManualFile] = useState<File | null>(null);
   const [submittingManual, setSubmittingManual] = useState(false);
 
-  // Executive reports state
+  // Executive AI Reports
   const [execReports, setExecReports] = useState<ExecutiveReport[]>([]);
   const [showExecModal, setShowExecModal] = useState(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [execReportName, setExecReportName] = useState('');
   const [timeRange, setTimeRange] = useState<'today' | '7days' | '30days' | 'custom'>('7days');
   const [startDate, setStartDate] = useState('');
@@ -109,26 +133,25 @@ const Reports: React.FC = () => {
   const [filterCity, setFilterCity] = useState('');
   const [generatingExec, setGeneratingExec] = useState(false);
 
-  // Report View Details state
   const [selectedReport, setSelectedReport] = useState<ExecutiveReport | null>(null);
-
-  // Loading States
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<{ success: boolean; message: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    name: string;
+    type: 'executive' | 'manual';
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const showToast = (success: boolean, message: string) => {
-    setToast({ success, message });
-    setTimeout(() => setToast(null), 4000);
-  };
-
-  // Fetch initial list of brands
   useEffect(() => {
     const fetchBrands = async () => {
       try {
         const res = await api.get('/brands');
         if (res.data.success && res.data.data.length > 0) {
-          setBrands(res.data.data);
-          setSelectedBrandId(res.data.data[0]._id);
+          const list: Brand[] = res.data.data;
+          setBrands(list);
+          const savedBrandId = localStorage.getItem('active-brand-id');
+          const match = list.find((b) => b._id === savedBrandId);
+          setSelectedBrandId(match ? match._id : list[0]._id);
         } else {
           setLoading(false);
         }
@@ -140,42 +163,56 @@ const Reports: React.FC = () => {
     fetchBrands();
   }, []);
 
-  // Fetch reports when subtab or selected brand changes
-  const fetchReportsData = async () => {
+  useEffect(() => {
+    const onBrandChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<string>).detail;
+      if (nextId && nextId !== selectedBrandId) {
+        setSelectedBrandId(nextId);
+      }
+    };
+    window.addEventListener('brand-changed', onBrandChanged);
+    return () => window.removeEventListener('brand-changed', onBrandChanged);
+  }, [selectedBrandId]);
+
+  const fetchReportsData = useCallback(async () => {
     if (!selectedBrandId) return;
     setLoading(true);
     try {
-      if (activeSubTab === 'manual') {
-        const res = await api.get(`/reports/brand/${selectedBrandId}`);
-        if (res.data.success) {
-          setManualReports(res.data.data);
-        }
-      } else {
-        const res = await api.get(`/executive-reports/brand/${selectedBrandId}`);
-        if (res.data.success) {
-          setExecReports(res.data.data);
-        }
+      const [execRes, manualRes] = await Promise.allSettled([
+        api.get(`/executive-reports/brand/${selectedBrandId}`),
+        api.get(`/reports/brand/${selectedBrandId}`),
+      ]);
+
+      if (execRes.status === 'fulfilled' && execRes.value.data?.success) {
+        setExecReports(execRes.value.data.data || []);
+      }
+      if (manualRes.status === 'fulfilled' && manualRes.value.data?.success) {
+        setManualReports(manualRes.value.data.data || []);
       }
     } catch (err) {
       console.error('Failed to load reports:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedBrandId]);
 
   useEffect(() => {
     fetchReportsData();
-  }, [selectedBrandId, activeSubTab]);
+  }, [fetchReportsData]);
 
-  // Handle Manual Upload submission
+  const brandOptions = useMemo(
+    () => brands.map((b) => ({ value: b._id, label: b.name })),
+    [brands]
+  );
+
   const handleCreateManualReport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBrandId || !manualName) return;
+    if (!selectedBrandId || !manualName.trim()) return;
     setSubmittingManual(true);
 
     const formData = new FormData();
-    formData.append('name', manualName);
-    formData.append('summary', manualSummary);
+    formData.append('name', manualName.trim());
+    formData.append('summary', manualSummary.trim());
     if (manualFile) {
       formData.append('file', manualFile);
     }
@@ -190,77 +227,66 @@ const Reports: React.FC = () => {
         setManualFile(null);
         setShowManualModal(false);
         fetchReportsData();
-        showToast(true, 'Manual report compiled successfully.');
+        toastSuccess('Document uploaded', 'Saved to Manual Uploads for this brand.');
       }
-    } catch (err) {
-      console.error('Failed to upload manual report:', err);
-      showToast(false, 'Failed to upload report file.');
+    } catch {
+      toastError('Upload failed', 'Could not save the uploaded document.');
     } finally {
       setSubmittingManual(false);
     }
   };
 
-  const handleAutoGenerateExecReport = async () => {
+  const handleQuickGenerateExecReport = async () => {
     if (!selectedBrandId) return;
     setGeneratingExec(true);
-    showToast(true, 'Initializing AI Executive Report compilation...');
+    toastInfo('Compiling AI brief...', 'Summarizing the last 7 days of mentions.');
 
     const today = new Date();
-    const end = today.toISOString();
     const start = new Date();
     start.setDate(today.getDate() - 7);
-    const startDateStr = start.toISOString();
-    const reportName = `Executive AI Report - ${today.toLocaleDateString()}`;
 
     try {
       const res = await api.post(`/executive-reports/brand/${selectedBrandId}/generate`, {
-        name: reportName,
-        startDate: startDateStr,
-        endDate: end,
+        name: `Weekly Executive Brief · ${today.toLocaleDateString()}`,
+        startDate: start.toISOString(),
+        endDate: today.toISOString(),
         language: '',
         sentiment: '',
         priority: '',
         source: '',
         country: '',
         state: '',
-        city: ''
+        city: '',
       });
 
       if (res.data.success) {
         window.dispatchEvent(new CustomEvent('refetch-notifications'));
-        const newReport = res.data.data;
-        // Fetch new list of reports
-        const listRes = await api.get(`/executive-reports/brand/${selectedBrandId}`);
-        if (listRes.data.success) {
-          setExecReports(listRes.data.data);
-        }
-        // Automatically select and display the new report
-        setSelectedReport(newReport);
-        showToast(true, 'AI Report generated and displayed successfully.');
+        await fetchReportsData();
+        setSelectedReport(res.data.data);
+        toastSuccess('Executive report ready', 'Opened the newly compiled report summary.');
       }
-    } catch (err: any) {
-      console.error('Failed to auto-generate report:', err);
-      const errMsg = err.response?.data?.message || 'AI Report compilation failed. Ensure brand mentions exist.';
-      showToast(false, errMsg);
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { data?: { message?: string } } };
+      toastError(
+        'Report generation failed',
+        apiErr.response?.data?.message || 'Ensure brand mentions exist for this timeframe.'
+      );
     } finally {
       setGeneratingExec(false);
     }
   };
 
-  // Handle Executive AI Report Generation
   const handleGenerateExecReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBrandId) return;
     setGeneratingExec(true);
 
-    // Compute start & end dates based on configuration range
     let computedStart = startDate;
     let computedEnd = endDate;
 
     if (timeRange !== 'custom') {
       const today = new Date();
       computedEnd = today.toISOString();
-      
       const start = new Date();
       if (timeRange === 'today') {
         start.setHours(0, 0, 0, 0);
@@ -274,7 +300,7 @@ const Reports: React.FC = () => {
 
     try {
       const res = await api.post(`/executive-reports/brand/${selectedBrandId}/generate`, {
-        name: execReportName,
+        name: execReportName.trim(),
         startDate: computedStart,
         endDate: computedEnd,
         language: filterLanguage,
@@ -283,7 +309,7 @@ const Reports: React.FC = () => {
         source: filterSource,
         country: filterCountry,
         state: filterState,
-        city: filterCity
+        city: filterCity,
       });
 
       if (res.data.success) {
@@ -298,767 +324,753 @@ const Reports: React.FC = () => {
         setFilterCountry('');
         setFilterState('');
         setFilterCity('');
+        setShowAdvancedFilters(false);
         setShowExecModal(false);
-        fetchReportsData();
-        showToast(true, 'Executive AI Report generated and stored.');
+        await fetchReportsData();
+        setSelectedReport(res.data.data);
+        toastSuccess('Executive report generated');
       }
-    } catch (err: any) {
-      console.error('Failed to generate report:', err);
-      const errMsg = err.response?.data?.message || 'AI Report compilation failed.';
-      showToast(false, errMsg);
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { data?: { message?: string } } };
+      toastError('Compilation failed', apiErr.response?.data?.message || 'Unable to generate report.');
     } finally {
       setGeneratingExec(false);
     }
   };
 
-  // Secure Axios-based blob download for reports (Story 5 Export requirement)
-  const downloadExecReport = async (reportId: string, format: string) => {
+  const downloadExecReport = async (reportId: string, format: 'pdf' | 'csv' | 'json') => {
     try {
-      showToast(true, `Downloading report as ${format.toUpperCase()}...`);
+      toastInfo(`Preparing ${format.toUpperCase()} export...`);
       const res = await api.get(`/executive-reports/${reportId}/export?format=${format}`, {
-        responseType: 'blob'
+        responseType: 'blob',
       });
-
       const blob = new Blob([res.data]);
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-
-      let extension = 'pdf';
-      if (format === 'csv') extension = 'csv';
-      if (format === 'json') extension = 'json';
-
-      link.setAttribute('download', `executive_report_${reportId}.${extension}`);
+      link.setAttribute('download', `executive_report_${reportId}.${format}`);
       document.body.appendChild(link);
       link.click();
       link.remove();
-    } catch (err) {
-      console.error('Download failed:', err);
-      showToast(false, 'Export action failed.');
+      window.URL.revokeObjectURL(url);
+    } catch {
+      toastError('Export failed', `Could not export ${format.toUpperCase()} right now.`);
     }
   };
 
-  // Regenerate an existing report
   const regenerateExecReport = async (reportId: string) => {
     try {
-      showToast(true, 'Regenerating report stats...');
+      toastInfo('Refreshing report metrics...');
       const res = await api.post(`/executive-reports/${reportId}/regenerate`);
       if (res.data.success) {
-        fetchReportsData();
-        showToast(true, 'Report successfully updated with fresh metrics!');
+        await fetchReportsData();
         if (selectedReport && selectedReport._id === reportId) {
           setSelectedReport(res.data.data);
         }
+        toastSuccess('Report updated with latest mentions');
       }
-    } catch (err) {
-      console.error('Regeneration failed:', err);
-      showToast(false, 'Failed to regenerate report data.');
+    } catch {
+      toastError('Regeneration failed', 'Could not refresh report metrics.');
     }
   };
 
-  // Delete manual upload
-  const deleteManualReport = async (id: string) => {
-    if (!window.confirm('Delete this upload permanently?')) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      const res = await api.delete(`/reports/${id}`);
+      const endpoint =
+        deleteTarget.type === 'executive'
+          ? `/executive-reports/${deleteTarget.id}`
+          : `/reports/${deleteTarget.id}`;
+      const res = await api.delete(endpoint);
       if (res.data.success) {
+        if (selectedReport?._id === deleteTarget.id) {
+          setSelectedReport(null);
+        }
+        toastSuccess('Report deleted');
+        setDeleteTarget(null);
         fetchReportsData();
-        showToast(true, 'Report deleted successfully.');
       }
-    } catch (err) {
-      console.error('Failed to delete report:', err);
+    } catch {
+      toastError('Delete failed', 'Could not remove report.');
+    } finally {
+      setDeleting(false);
     }
   };
 
-  // Delete executive report
-  const deleteExecReport = async (id: string) => {
-    if (!window.confirm('Delete this AI Executive report permanently?')) return;
-    try {
-      const res = await api.delete(`/executive-reports/${id}`);
-      if (res.data.success) {
-        fetchReportsData();
-        showToast(true, 'Report deleted successfully.');
-      }
-    } catch (err) {
-      console.error('Failed to delete report:', err);
-    }
-  };
-
-  // View Report details modal
-  const openReportView = async (report: ExecutiveReport) => {
-    setSelectedReport(report);
-  };
-
-  // Helper to determine health color classes
-  const getHealthColorClass = (score: number) => {
-    if (score >= 80) return 'text-[#16A36A] border-[#16A36A]/25 bg-[#E8F8F0]';
-    if (score >= 50) return 'text-[#C87D0A] border-[#F4A62A]/30 bg-[#FFF8EB]';
-    return 'text-[#EF476F] border-[#EF476F]/25 bg-[#FFF0F3]';
-  };
-
-  const getPriorityBadge = (p: 'high' | 'medium' | 'low') => {
-    const base = "px-2 py-0.5 rounded-full text-xxs font-extrabold uppercase tracking-wider border shrink-0";
-    switch (p) {
-      case 'high':
-        return <span className={`${base} bg-[#FFF0F3] text-[#EF476F] border-[#EF476F]/20`}>High</span>;
-      case 'medium':
-        return <span className={`${base} bg-[#FFF8EB] text-[#C87D0A] border-[#F4A62A]/25`}>Medium</span>;
-      case 'low':
-      default:
-        return <span className={`${base} bg-[#E8F8F0] text-[#16A36A] border-[#16A36A]/20`}>Low</span>;
-    }
-  };
+  const advancedFilterCount = [
+    filterLanguage,
+    filterSentiment,
+    filterPriority,
+    filterSource,
+    filterCountry,
+    filterState,
+    filterCity,
+  ].filter(Boolean).length;
 
   if (brands.length === 0 && !loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-center glass-panel p-8">
-        <div className="h-14 w-14 rounded-2xl bg-[#F1EDFF] border border-[#6D4AFF]/15 flex items-center justify-center mb-4">
-          <Building className="h-7 w-7 text-[#6D4AFF]" />
-        </div>
-        <h3 className="text-xl font-black text-[#171A2B]">No Monitored Brands</h3>
-        <p className="text-[#687087] max-w-sm mt-2 text-xs leading-relaxed">
-          Configure a brand profile first to activate executive report compiles.
-        </p>
-      </div>
+      <EmptyState
+        icon={<Building2 className="h-6 w-6" />}
+        title="No monitored brands yet"
+        description="Create a brand workspace first to compile executive intelligence reports or upload documents."
+      />
     );
   }
 
   return (
-    <div className="space-y-6 animate-fade-in text-[#171A2B] font-sans">
-      
-      {/* Toast alert banner */}
-      {toast && (
-        <div className={`fixed bottom-6 right-6 z-[99999] flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-lg border transition-all ${
-          toast.success 
-            ? 'bg-[#E8F8F0] border-[#16A36A]/30 text-[#16A36A]' 
-            : 'bg-[#FFF0F3] border-[#EF476F]/30 text-[#EF476F]'
-        }`}>
-          <CheckCircle className="h-5 w-5" />
-          <span className="text-xs font-semibold">{toast.message}</span>
-        </div>
-      )}
+    <div className="space-y-6 text-[#111827]">
+      <PageHeader
+        title="Reports & Briefs"
+        description="Compile AI-authored executive summaries, export PDF/CSV/JSON deliverables, or archive custom files."
+        badge={
+          <Badge variant="purple" dot>
+            {execReports.length + manualReports.length} saved
+          </Badge>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            {brands.length > 0 && (
+              <div className="w-48">
+                <SearchableSelect
+                  value={selectedBrandId}
+                  onChange={(id) => {
+                    setSelectedBrandId(id);
+                    localStorage.setItem('active-brand-id', id);
+                    window.dispatchEvent(new CustomEvent('brand-changed', { detail: id }));
+                  }}
+                  options={brandOptions}
+                  placeholder="Select brand..."
+                />
+              </div>
+            )}
+            {activeSubTab === 'executive' ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  loading={generatingExec}
+                  leftIcon={<Sparkles className="h-4 w-4 text-[#635BFF]" />}
+                  onClick={handleQuickGenerateExecReport}
+                >
+                  Quick 7-Day Brief
+                </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  leftIcon={<Plus className="h-4 w-4" />}
+                  onClick={() => setShowExecModal(true)}
+                >
+                  Custom Report
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="primary"
+                size="md"
+                leftIcon={<Upload className="h-4 w-4" />}
+                onClick={() => setShowManualModal(true)}
+              >
+                Upload Brief
+              </Button>
+            )}
+          </div>
+        }
+      />
 
-      {/* Page Header, Brand selector and tab toggles */}
-      <div className="glass-panel p-6 flex flex-col md:flex-row justify-between items-center gap-4">
-        <div className="flex items-center gap-3">
-          <Building className="h-4.5 w-4.5 text-[#6D4AFF]" />
-          <select
-            value={selectedBrandId}
-            onChange={(e) => setSelectedBrandId(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-white border border-[#E8EAF2] text-xs font-bold focus:border-[#6D4AFF] text-[#171A2B] outline-none cursor-pointer"
-          >
-            {brands.map((b) => (
-              <option key={b._id} value={b._id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      <Tabs
+        value={activeSubTab}
+        onValueChange={(v) => setActiveSubTab(v as 'executive' | 'manual')}
+        variant="segmented"
+      >
+        <TabsList>
+          <TabsTrigger value="executive" icon={<Sparkles className="h-3.5 w-3.5" />}>
+            Executive AI Reports ({execReports.length})
+          </TabsTrigger>
+          <TabsTrigger value="manual" icon={<Upload className="h-3.5 w-3.5" />}>
+            Manual Uploads ({manualReports.length})
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-        {/* Tab triggers */}
-        <div className="flex bg-[#F8F9FC] p-1 rounded-2xl border border-[#E8EAF2] text-xs font-semibold">
-          <button 
-            onClick={() => setActiveSubTab('executive')} 
-            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${activeSubTab === 'executive' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B]'}`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            AI Executive Reports
-          </button>
-          <button 
-            onClick={() => setActiveSubTab('manual')} 
-            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${activeSubTab === 'manual' ? 'bg-[#6D4AFF] text-white shadow-sm' : 'text-[#687087] hover:text-[#171A2B]'}`}
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Manual Uploads
-          </button>
-        </div>
-
-        {/* Generation actions */}
-        <div>
-          {activeSubTab === 'manual' ? (
-            <button
-              onClick={() => setShowManualModal(true)}
-              className="px-4 py-2.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs transition-all flex items-center gap-1.5 active:scale-[0.98] cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              Upload PDF Report
-            </button>
-          ) : (
-            <button
-              onClick={handleAutoGenerateExecReport}
-              disabled={generatingExec || brands.length === 0}
-              className="px-4 py-2.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-extrabold text-xs transition-all flex items-center gap-1.5 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-            >
-              {generatingExec ? (
-                <>
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                  <span>Compiling AI Report...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-3.5 w-3.5 text-white/90" />
-                  <span>Generate AI Report</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Reports feed display list */}
       {loading ? (
-        <div className="h-64 flex items-center justify-center">
-          <div className="animate-spin h-8 w-8 border-4 border-[#6D4AFF] border-t-transparent rounded-full" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[1, 2, 3].map((i) => (
+            <SkeletonCard key={i} />
+          ))}
         </div>
       ) : activeSubTab === 'manual' ? (
-        /* MANUAL REPORTS UPLOAD LIST */
         manualReports.length === 0 ? (
-          <div className="text-center py-20 glass-panel p-8">
-            <FileText className="h-12 w-12 text-[#6D4AFF]/60 mx-auto mb-4" />
-            <p className="text-[#687087] text-sm">No manual document uploads registered for this brand.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {manualReports.map((report, idx) => (
-              <div 
-                key={report._id}
-                style={{ animationDelay: `${idx * 75}ms` }}
-                className="glass-panel p-6 flex flex-col justify-between hover-lift transition-all duration-300 animate-scale-up hover:border-[#6D4AFF]/35 relative overflow-hidden"
+          <EmptyState
+            icon={<FileText className="h-6 w-6" />}
+            title="No manual documents uploaded"
+            description="Upload PDF briefs or external stakeholder reports to keep them organized alongside AI reports."
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="h-4 w-4" />}
+                onClick={() => setShowManualModal(true)}
               >
-                <div className="absolute top-0 left-0 right-0 h-1 bg-[#6D4AFF]" />
-                <div className="space-y-2">
-                  <h4 className="font-extrabold text-sm text-[#171A2B] truncate">{report.name}</h4>
-                  <p className="text-[#687087] text-xxs font-mono uppercase">
-                    Uploaded: {new Date(report.createdAt).toLocaleDateString()}
+                Upload PDF Brief
+              </Button>
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {manualReports.map((report) => (
+              <Card key={report._id} hoverable padding="md" className="flex flex-col justify-between gap-4">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="font-display font-bold text-sm text-[#111827] truncate">
+                      {report.name}
+                    </h4>
+                    <Badge variant="muted" size="sm">
+                      Uploaded
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-[#64748B] flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5" />
+                    {new Date(report.createdAt).toLocaleDateString()}
                   </p>
-                  <p className="text-[#4B5565] text-xs leading-relaxed line-clamp-3 bg-[#F8F9FC] p-2.5 rounded-lg border border-[#E8EAF2]">
-                    {report.summary || 'No overview summary provided.'}
+                  <p className="text-xs text-[#64748B] leading-relaxed line-clamp-3 bg-[#F7F8FC] p-3 rounded-xl border border-[#E2E8F0]">
+                    {report.summary || 'No summary notes provided.'}
                   </p>
                 </div>
-                
-                <div className="flex gap-2 mt-4 pt-3 border-t border-[#E8EAF2]">
-                  {report.fileUrl && (
+
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E2E8F0]">
+                  {report.fileUrl ? (
                     <a
                       href={`${api.defaults.baseURL?.replace('/api', '')}${report.fileUrl}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 px-3 py-2 rounded-lg bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#171A2B] text-center font-bold text-xxs transition-colors flex items-center justify-center gap-1.5"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-xl bg-[#F7F8FC] hover:bg-[#EDE9FE] border border-[#E2E8F0] text-xs font-semibold text-[#111827] hover:text-[#635BFF] transition-colors"
                     >
-                      <Download className="h-3.5 w-3.5 text-[#6D4AFF]" />
+                      <Download className="h-3.5 w-3.5" />
                       Download
                     </a>
+                  ) : (
+                    <span className="text-xs text-[#64748B]">Summary only</span>
                   )}
-                  <button
-                    onClick={() => deleteManualReport(report._id)}
-                    className="px-3 py-2 rounded-lg bg-[#FFF0F3] hover:bg-[#FFE3EA] text-[#EF476F] font-bold text-xxs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      setDeleteTarget({ id: report._id, name: report.name, type: 'manual' })
+                    }
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
                     Delete
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
         )
+      ) : execReports.length === 0 ? (
+        <EmptyState
+          icon={<Sparkles className="h-6 w-6" />}
+          title="No executive reports generated yet"
+          description="Generate a 7-day AI summary with sentiment metrics, emerging risks, and exportable PDF/CSV briefs."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="primary" size="sm" loading={generatingExec} onClick={handleQuickGenerateExecReport}>
+                Generate 7-Day Brief
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setShowExecModal(true)}>
+                Custom Report
+              </Button>
+            </div>
+          }
+        />
       ) : (
-        /* EXECUTIVE INTELLIGENCE REPORTS LIST */
-        execReports.length === 0 ? (
-          <div className="text-center py-20 glass-panel p-8">
-            <Sparkles className="h-12 w-12 text-[#6D4AFF]/60 mx-auto mb-4" />
-            <p className="text-[#687087] text-sm">No executive AI summaries generated yet.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {execReports.map((report, idx) => (
-              <div 
-                key={report._id}
-                style={{ animationDelay: `${idx * 75}ms` }}
-                className="glass-panel p-6 flex flex-col justify-between hover-lift transition-all duration-300 animate-scale-up hover:border-[#6D4AFF]/35 relative overflow-hidden"
-              >
-                <div className={`absolute top-0 left-0 right-0 h-1 ${
-                  report.stats.brandHealthScore >= 80 ? 'bg-[#16A36A]' :
-                  report.stats.brandHealthScore >= 50 ? 'bg-[#F4A62A]' : 'bg-[#EF476F]'
-                }`} />
-
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {execReports.map((report) => {
+            const rawScore = report.stats?.brandHealthScore;
+            const hasScore = typeof rawScore === 'number' && !Number.isNaN(rawScore);
+            return (
+              <Card key={report._id} hoverable padding="md" className="flex flex-col justify-between gap-4">
                 <div className="space-y-3">
-                  <div className="flex justify-between items-start gap-4">
-                    <h4 className="font-extrabold text-sm text-[#171A2B] leading-tight truncate flex-1" title={report.name}>
-                      {report.name}
-                    </h4>
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest border shrink-0 ${getHealthColorClass(report.stats.brandHealthScore)}`}>
-                      {report.stats.brandHealthScore}% Health
-                    </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="font-display font-bold text-sm text-[#111827] truncate">
+                        {report.name}
+                      </h4>
+                      <p className="text-xs text-[#64748B] mt-0.5 flex items-center gap-1">
+                        <Calendar className="h-3 w-3" />
+                        {new Date(report.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <Badge variant={hasScore ? getScoreVariant(rawScore) : 'muted'} size="sm">
+                      {hasScore ? `${rawScore}/100` : 'Insufficient Data'}
+                    </Badge>
                   </div>
 
-                  <p className="text-[#687087] text-xxs font-semibold uppercase tracking-wider flex items-center gap-1">
-                    <Calendar className="h-3 w-3" />
-                    Generated: {new Date(report.createdAt).toLocaleDateString()}
+                  <p className="text-xs text-[#64748B] leading-relaxed line-clamp-3">
+                    {report.aiSummary?.brandHealthSummary || 'AI executive analysis compiled.'}
                   </p>
 
-                  <p className="text-[#4B5565] text-xs leading-relaxed line-clamp-3 bg-[#F8F9FC] p-2.5 rounded-lg border border-[#E8EAF2] font-semibold italic">
-                    {report.aiSummary.brandHealthSummary}
-                  </p>
+                  <div className="grid grid-cols-3 gap-2 text-center rounded-xl bg-[#F7F8FC] border border-[#E2E8F0] p-2.5 text-xs">
+                    <div>
+                      <span className="text-[10px] text-[#64748B] block">Mentions</span>
+                      <strong className="text-[#111827] tabular-nums">
+                        {report.stats?.totalMentions ?? 0}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#64748B] block">Positive</span>
+                      <strong className="text-[#0D9488] tabular-nums">
+                        {report.stats?.sentimentDistribution?.positive ?? 0}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#64748B] block">Negative</span>
+                      <strong className="text-[#E11D48] tabular-nums">
+                        {report.stats?.sentimentDistribution?.negative ?? 0}
+                      </strong>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-[#E8EAF2] flex flex-wrap gap-1.5 justify-between">
-                  <div className="flex gap-1.5 flex-1">
-                    <button
-                      onClick={() => openReportView(report)}
-                      className="px-2.5 py-2 rounded-lg bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#171A2B] font-bold text-xxs transition-colors flex items-center gap-1.5 cursor-pointer"
+                <div className="pt-3 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="primary"
+                      size="xs"
+                      leftIcon={<Eye className="h-3.5 w-3.5" />}
+                      onClick={() => setSelectedReport(report)}
                     >
-                      <Eye className="h-3.5 w-3.5 text-[#6D4AFF]" />
-                      View
-                    </button>
-                    
-                    <button
-                      onClick={() => regenerateExecReport(report._id)}
-                      className="p-2 rounded-lg bg-[#F8F9FC] hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#6D4AFF] transition-colors cursor-pointer"
-                      title="Regenerate Report"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                    </button>
+                      Read
+                    </Button>
+                    <Tooltip content="Recalculate with latest data">
+                      <button
+                        type="button"
+                        onClick={() => regenerateExecReport(report._id)}
+                        className="h-8 w-8 rounded-lg border border-[#E2E8F0] bg-white flex items-center justify-center text-[#64748B] hover:text-[#635BFF] hover:bg-[#EDE9FE] transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                   </div>
 
-                  <div className="flex gap-1">
+                  <div className="flex items-center gap-1">
+                    {(['pdf', 'csv', 'json'] as const).map((fmt) => (
+                      <button
+                        key={fmt}
+                        type="button"
+                        onClick={() => downloadExecReport(report._id, fmt)}
+                        className="px-2 py-1 rounded-lg bg-[#F7F8FC] hover:bg-[#EDE9FE] border border-[#E2E8F0] text-[10px] font-bold uppercase text-[#111827] hover:text-[#635BFF] transition-colors cursor-pointer"
+                      >
+                        {fmt}
+                      </button>
+                    ))}
                     <button
-                      onClick={() => downloadExecReport(report._id, 'pdf')}
-                      className="px-2 py-2 rounded-lg bg-[#F1EDFF] hover:bg-[#E7E0FF] text-[#6D4AFF] font-extrabold text-[9px] uppercase tracking-wider border border-[#6D4AFF]/15 cursor-pointer"
-                      title="Export PDF"
-                    >
-                      PDF
-                    </button>
-                    <button
-                      onClick={() => downloadExecReport(report._id, 'csv')}
-                      className="px-2 py-2 rounded-lg bg-[#FFF8EB] hover:bg-[#FEECC8] text-[#C87D0A] font-extrabold text-[9px] uppercase tracking-wider border border-[#F4A62A]/25 cursor-pointer"
-                      title="Export CSV"
-                    >
-                      CSV
-                    </button>
-                    <button
-                      onClick={() => downloadExecReport(report._id, 'json')}
-                      className="px-2 py-2 rounded-lg bg-[#F8F9FC] hover:bg-[#F1EDFF] text-[#171A2B] font-extrabold text-[9px] uppercase tracking-wider border border-[#E8EAF2] cursor-pointer"
-                      title="Export JSON"
-                    >
-                      JSON
-                    </button>
-                    <button
-                      onClick={() => deleteExecReport(report._id)}
-                      className="p-2 rounded-lg bg-[#FFF0F3] hover:bg-[#FFE3EA] text-[#EF476F] transition-colors cursor-pointer"
-                      title="Delete Report"
+                      type="button"
+                      onClick={() =>
+                        setDeleteTarget({ id: report._id, name: report.name, type: 'executive' })
+                      }
+                      aria-label={`Delete ${report.name}`}
+                      className="h-8 w-8 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#E11D48] hover:bg-[#FFE4E6] transition-colors cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )
+              </Card>
+            );
+          })}
+        </div>
       )}
 
-      {/* GENERATE EXECUTIVE REPORT FILTER DIALOG MODAL */}
-      <EnterpriseModal
-        isOpen={showExecModal}
-        onClose={() => setShowExecModal(false)}
-        title="Generate AI Executive Report"
-        icon={<Sparkles className="h-4.5 w-4.5 text-[#6D4AFF]" />}
-        maxWidthClass="max-w-lg"
+      {/* Simplified Custom Executive Report Modal */}
+      <Modal
+        open={showExecModal}
+        onClose={() => !generatingExec && setShowExecModal(false)}
+        title="Create executive report"
+        subtitle="Give your brief a title and timeframe — optional dataset filters are tucked below."
+        icon={<Sparkles className="h-4.5 w-4.5" />}
+        size="lg"
       >
-        <div className="p-6 text-[#171A2B] text-xs font-semibold select-none">
-          <form onSubmit={handleGenerateExecReport} className="space-y-4">
-            <div>
-              <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-1.5">Report Title</label>
-              <input
-                type="text"
-                value={execReportName}
-                onChange={(e) => setExecReportName(e.target.value)}
-                placeholder="e.g. Acme Q3 Brand Reputation Report"
+        <form onSubmit={handleGenerateExecReport} className="space-y-4">
+          <Input
+            label="Report Title *"
+            value={execReportName}
+            onChange={(e) => setExecReportName(e.target.value)}
+            placeholder="e.g. Monthly Reputation Summary"
+            required
+          />
+
+          <Select
+            label="Timeframe"
+            value={timeRange}
+            onChange={(e) => setTimeRange(e.target.value as 'today' | '7days' | '30days' | 'custom')}
+          >
+            <option value="today">Today</option>
+            <option value="7days">Last 7 Days</option>
+            <option value="30days">Last 30 Days</option>
+            <option value="custom">Custom Date Range</option>
+          </Select>
+
+          {timeRange === 'custom' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Input
+                label="Start Date"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
                 required
-                className="w-full px-4 py-2.5 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] outline-none focus:border-[#6D4AFF]"
+              />
+              <Input
+                label="End Date"
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                required
               />
             </div>
+          )}
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-1.5">Timeline Range</label>
-                <select
-                  value={timeRange}
-                  onChange={(e: any) => setTimeRange(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] outline-none cursor-pointer focus:border-[#6D4AFF]"
-                >
-                  <option value="today">Today</option>
-                  <option value="7days">Last 7 Days</option>
-                  <option value="30days">Last 30 Days</option>
-                  <option value="custom">Custom Date Range</option>
-                </select>
+          {/* Collapsible Optional Filters */}
+          <div className="rounded-2xl border border-[#E2E8F0] bg-[#F7F8FC] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((prev) => !prev)}
+              className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-[#EDE9FE]/40 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-[#635BFF]" />
+                <span className="text-xs font-bold text-[#111827]">
+                  Advanced Dataset Filters (Optional)
+                </span>
               </div>
+              <div className="flex items-center gap-2">
+                {advancedFilterCount > 0 && (
+                  <Badge variant="purple" size="sm">
+                    {advancedFilterCount} active
+                  </Badge>
+                )}
+                <ChevronDown
+                  className={`h-4 w-4 text-[#64748B] transition-transform ${
+                    showAdvancedFilters ? 'rotate-180' : ''
+                  }`}
+                />
+              </div>
+            </button>
 
-              {timeRange === 'custom' && (
-                <div className="grid grid-cols-2 gap-2 col-span-2 sm:col-span-1">
-                  <div>
-                    <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Start Date</label>
-                    <input
-                      type="date"
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                      required
-                      className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] focus:border-[#6D4AFF] outline-none"
+            <AnimatePresence initial={false}>
+              {showAdvancedFilters && (
+                <motion.div
+                  initial={shouldReduceMotion ? false : { height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={shouldReduceMotion ? undefined : { height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+                  className="overflow-hidden"
+                >
+                  <div className="p-4 border-t border-[#E2E8F0] bg-white grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Select
+                      label="Language"
+                      value={filterLanguage}
+                      onChange={(e) => setFilterLanguage(e.target.value)}
+                    >
+                      <option value="">All Languages</option>
+                      <option value="English">English</option>
+                      <option value="Hindi">Hindi</option>
+                      <option value="Bengali">Bengali</option>
+                    </Select>
+
+                    <Select
+                      label="Sentiment"
+                      value={filterSentiment}
+                      onChange={(e) => setFilterSentiment(e.target.value)}
+                    >
+                      <option value="">All Sentiments</option>
+                      <option value="positive">Positive</option>
+                      <option value="neutral">Neutral</option>
+                      <option value="negative">Negative</option>
+                    </Select>
+
+                    <Select
+                      label="Priority"
+                      value={filterPriority}
+                      onChange={(e) => setFilterPriority(e.target.value)}
+                    >
+                      <option value="">All Priorities</option>
+                      <option value="critical">Critical</option>
+                      <option value="high">High</option>
+                      <option value="medium">Medium</option>
+                      <option value="low">Low</option>
+                    </Select>
+
+                    <Select
+                      label="Source"
+                      value={filterSource}
+                      onChange={(e) => setFilterSource(e.target.value)}
+                    >
+                      <option value="">All Sources</option>
+                      <option value="twitter">X / Twitter</option>
+                      <option value="reddit">Reddit</option>
+                      <option value="news">News</option>
+                      <option value="web">Web</option>
+                      <option value="custom">Manual</option>
+                    </Select>
+
+                    <Input
+                      label="Country"
+                      value={filterCountry}
+                      onChange={(e) => setFilterCountry(e.target.value)}
+                      placeholder="e.g. India"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">End Date</label>
-                    <input
-                      type="date"
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                      required
-                      className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] focus:border-[#6D4AFF] outline-none"
+                    <Input
+                      label="State"
+                      value={filterState}
+                      onChange={(e) => setFilterState(e.target.value)}
+                      placeholder="e.g. Maharashtra"
                     />
+                    <div className="sm:col-span-2">
+                      <Input
+                        label="City"
+                        value={filterCity}
+                        onChange={(e) => setFilterCity(e.target.value)}
+                        placeholder="e.g. Mumbai"
+                      />
+                    </div>
                   </div>
-                </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => setShowExecModal(false)}
+              disabled={generatingExec}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="md" loading={generatingExec}>
+              Generate Report
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Manual Upload Brief Modal */}
+      <Modal
+        open={showManualModal}
+        onClose={() => !submittingManual && setShowManualModal(false)}
+        title="Upload custom brief"
+        subtitle="Attach a PDF document or stakeholder summary for this brand."
+        icon={<Upload className="h-4.5 w-4.5" />}
+        size="md"
+      >
+        <form onSubmit={handleCreateManualReport} className="space-y-4">
+          <Input
+            label="Document Title *"
+            value={manualName}
+            onChange={(e) => setManualName(e.target.value)}
+            placeholder="e.g. Q3 Board Comms Summary"
+            required
+          />
+
+          <Textarea
+            label="Notes / Summary (Optional)"
+            rows={3}
+            value={manualSummary}
+            onChange={(e) => setManualSummary(e.target.value)}
+            placeholder="Add context or takeaways from this file..."
+          />
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#111827] block">
+              Attachment (PDF, DOC, TXT)
+            </label>
+            <input
+              type="file"
+              onChange={(e) => setManualFile(e.target.files?.[0] || null)}
+              className="w-full text-xs text-[#64748B] file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border file:border-[#E2E8F0] file:bg-[#F7F8FC] file:text-xs file:font-semibold file:text-[#111827] hover:file:bg-[#EDE9FE] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => setShowManualModal(false)}
+              disabled={submittingManual}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="md" loading={submittingManual}>
+              Save Brief
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Executive Report Viewer Modal */}
+      <Modal
+        open={Boolean(selectedReport)}
+        onClose={() => setSelectedReport(null)}
+        title={selectedReport?.name || 'Executive Report'}
+        subtitle={
+          selectedReport
+            ? `Generated ${new Date(selectedReport.createdAt).toLocaleString()}`
+            : undefined
+        }
+        icon={<FileText className="h-4.5 w-4.5" />}
+        size="xl"
+      >
+        {selectedReport && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-xl bg-[#F7F8FC] border border-[#E2E8F0] p-3.5">
+                <span className="text-[11px] font-semibold text-[#64748B] block">Health Score</span>
+                <span className="font-display text-2xl font-bold text-[#111827] tabular-nums">
+                  {typeof selectedReport.stats?.brandHealthScore === 'number'
+                    ? `${selectedReport.stats.brandHealthScore}/100`
+                    : 'Insufficient Data'}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#F7F8FC] border border-[#E2E8F0] p-3.5">
+                <span className="text-[11px] font-semibold text-[#64748B] block">Mentions</span>
+                <span className="font-display text-2xl font-bold text-[#111827] tabular-nums">
+                  {selectedReport.stats?.totalMentions ?? 0}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#CCFBF1]/40 border border-[#CCFBF1] p-3.5">
+                <span className="text-[11px] font-semibold text-[#0F766E] block">Positive</span>
+                <span className="font-display text-2xl font-bold text-[#0D9488] tabular-nums">
+                  {selectedReport.stats?.sentimentDistribution?.positive ?? 0}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#FFE4E6]/40 border border-[#FFE4E6] p-3.5">
+                <span className="text-[11px] font-semibold text-[#E11D48] block">Negative</span>
+                <span className="font-display text-2xl font-bold text-[#E11D48] tabular-nums">
+                  {selectedReport.stats?.sentimentDistribution?.negative ?? 0}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#F7F8FC] border border-[#E2E8F0] p-4 space-y-2">
+              <h5 className="font-display text-sm font-bold text-[#111827]">Executive Summary</h5>
+              <p className="text-xs text-[#64748B] leading-relaxed">
+                {selectedReport.aiSummary?.brandHealthSummary}
+              </p>
+              {selectedReport.aiSummary?.sentimentOverview && (
+                <p className="text-xs text-[#111827] leading-relaxed pt-1">
+                  {selectedReport.aiSummary.sentimentOverview}
+                </p>
               )}
             </div>
 
-            <div className="border-t border-[#E8EAF2] pt-4 space-y-4">
-              <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider flex items-center gap-1.5">
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Additional Report Filters
-              </span>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Language</label>
-                  <select
-                    value={filterLanguage}
-                    onChange={(e) => setFilterLanguage(e.target.value)}
-                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
-                  >
-                    <option value="">All</option>
-                    <option value="English">English</option>
-                    <option value="Hindi">Hindi</option>
-                    <option value="Bhojpuri">Bhojpuri</option>
-                    <option value="Maithili">Maithili</option>
-                    <option value="Bengali">Bengali</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Sentiment</label>
-                  <select
-                    value={filterSentiment}
-                    onChange={(e) => setFilterSentiment(e.target.value)}
-                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
-                  >
-                    <option value="">All</option>
-                    <option value="positive">Positive</option>
-                    <option value="neutral">Neutral</option>
-                    <option value="negative">Negative</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Priority</label>
-                  <select
-                    value={filterPriority}
-                    onChange={(e) => setFilterPriority(e.target.value)}
-                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
-                  >
-                    <option value="">All</option>
-                    <option value="critical">Critical</option>
-                    <option value="high">High</option>
-                    <option value="medium">Medium</option>
-                    <option value="low">Low</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Source</label>
-                  <select
-                    value={filterSource}
-                    onChange={(e) => setFilterSource(e.target.value)}
-                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
-                  >
-                    <option value="">All</option>
-                    <option value="twitter">Twitter</option>
-                    <option value="reddit">Reddit</option>
-                    <option value="news">News</option>
-                    <option value="web">Web</option>
-                    <option value="custom">Manual</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">Country</label>
-                  <input
-                    type="text"
-                    value={filterCountry}
-                    onChange={(e) => setFilterCountry(e.target.value)}
-                    placeholder="e.g. India"
-                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">State</label>
-                  <input
-                    type="text"
-                    value={filterState}
-                    onChange={(e) => setFilterState(e.target.value)}
-                    placeholder="e.g. Bihar"
-                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
-                  />
-                </div>
-
-                <div className="col-span-3">
-                  <label className="block text-[9px] font-bold text-[#687087] uppercase mb-1">City</label>
-                  <input
-                    type="text"
-                    value={filterCity}
-                    onChange={(e) => setFilterCity(e.target.value)}
-                    placeholder="e.g. Patna"
-                    className="w-full p-2 text-[10px] rounded-lg border border-[#E8EAF2] bg-white text-[#171A2B] outline-none"
-                  />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className="rounded-2xl border border-[#E2E8F0] p-4 space-y-2">
+                <h6 className="font-bold text-[#111827]">Top Positive Drivers</h6>
+                <div className="flex flex-wrap gap-1.5">
+                  {(selectedReport.aiSummary?.topPositiveTopics || []).map((t) => (
+                    <Badge key={t} variant="positive" size="sm">
+                      {t}
+                    </Badge>
+                  ))}
                 </div>
               </div>
-            </div>
-
-            <div className="sticky bottom-0 bg-white pt-4 pb-2 mt-4 border-t border-[#E8EAF2] flex justify-end gap-3 z-10">
-              <button
-                type="button"
-                onClick={() => setShowExecModal(false)}
-                className="px-4 py-2 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] hover:bg-[#F8F9FC] transition-colors font-bold text-xs cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={generatingExec}
-                className="px-5 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
-              >
-                {generatingExec ? (
-                  <>
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                    Analyzing Feed...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5 text-white/90" />
-                    Generate Summary
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-        </div>
-      </EnterpriseModal>
-
-      {/* VIEW EXECUTIVE REPORT SPECIFIC SUMMARY MODAL */}
-      <EnterpriseModal
-        isOpen={!!selectedReport}
-        onClose={() => setSelectedReport(null)}
-        title={selectedReport ? `Executive Brand Summary: ${selectedReport.name}` : 'Executive Brand Summary'}
-        icon={<BookOpen className="h-4.5 w-4.5 text-[#6D4AFF]" />}
-        maxWidthClass="max-w-3xl"
-      >
-        {selectedReport && (
-          <div className="p-6 text-[#171A2B] text-xs font-semibold select-none space-y-6">
-            <div className="grid grid-cols-3 gap-4">
-              <div className="p-4 rounded-2xl bg-[#F8F9FC] border border-[#E8EAF2] flex flex-col items-center justify-center text-center">
-                <span className="text-[10px] font-bold text-[#687087] uppercase tracking-wide mb-2">Health Score</span>
-                <div className={`h-16 w-16 rounded-full border-2 flex flex-col items-center justify-center font-black ${getHealthColorClass(selectedReport.stats.brandHealthScore)}`}>
-                  <span className="text-lg">{selectedReport.stats.brandHealthScore}%</span>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#F8F9FC] border border-[#E8EAF2] col-span-2">
-                <span className="text-[10px] font-bold text-[#687087] uppercase tracking-wide block mb-2">Sentiment Split</span>
-                <div className="grid grid-cols-3 gap-2 text-center text-[10px] font-bold pt-1.5">
-                  <div className="text-[#16A36A] bg-[#E8F8F0] p-2 rounded-lg border border-[#16A36A]/20">
-                    Positive: {selectedReport.stats.sentimentDistribution.positive}
-                  </div>
-                  <div className="text-[#C87D0A] bg-[#FFF8EB] p-2 rounded-lg border border-[#F4A62A]/25">
-                    Neutral: {selectedReport.stats.sentimentDistribution.neutral}
-                  </div>
-                  <div className="text-[#EF476F] bg-[#FFF0F3] p-2 rounded-lg border border-[#EF476F]/20">
-                    Negative: {selectedReport.stats.sentimentDistribution.negative}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4 border-t border-[#E8EAF2] pt-4">
-              <div>
-                <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider block mb-1">Brand Health Summary</span>
-                <p className="text-[#171A2B] leading-relaxed bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
-                  {selectedReport.aiSummary.brandHealthSummary}
-                </p>
-              </div>
-
-              <div>
-                <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider block mb-1">Sentiment Overview</span>
-                <p className="text-[#171A2B] leading-relaxed bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
-                  {selectedReport.aiSummary.sentimentOverview}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider block mb-1">Reputation Risk summary</span>
-                  <p className="text-[#4B5565] leading-relaxed bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
-                    {selectedReport.aiSummary.reputationRisk}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-wider block mb-1">Threat Vectors Assessment</span>
-                  <p className="text-[#4B5565] leading-relaxed bg-[#F8F9FC] p-3 rounded-xl border border-[#E8EAF2]">
-                    {selectedReport.aiSummary.threatSummary}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <span className="text-[9px] font-bold text-[#687087] uppercase block mb-1">Active Locations</span>
-                  <div className="flex flex-wrap gap-1">
-                    {selectedReport.aiSummary.mostActiveLocations.map((l, idx) => (
-                      <span key={idx} className="bg-[#F8F9FC] border border-[#E8EAF2] px-2 py-0.5 rounded text-[10px] text-[#171A2B] font-semibold flex items-center gap-1">
-                        <MapPin className="h-3 w-3 text-[#EF476F]" />
-                        {l}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-[9px] font-bold text-[#687087] uppercase block mb-1">Top Positive Topics</span>
-                  <div className="flex flex-wrap gap-1">
-                    {selectedReport.aiSummary.topPositiveTopics.map((t, idx) => (
-                      <span key={idx} className="bg-[#E8F8F0] border border-[#16A36A]/20 px-2 py-0.5 rounded text-[10px] text-[#16A36A] font-semibold">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-[9px] font-bold text-[#687087] uppercase block mb-1">Top Negative Topics</span>
-                  <div className="flex flex-wrap gap-1">
-                    {selectedReport.aiSummary.topNegativeTopics.map((t, idx) => (
-                      <span key={idx} className="bg-[#FFF0F3] border border-[#EF476F]/20 px-2 py-0.5 rounded text-[10px] text-[#EF476F] font-semibold">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-[#E8EAF2] space-y-4">
-                <span className="text-[10px] font-black text-[#171A2B] uppercase tracking-wider block">Actionable AI Recommendations</span>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {selectedReport.aiSummary.recommendations.map((rec, idx) => (
-                    <div key={idx} className="p-4 rounded-xl border border-[#E8EAF2] bg-[#F8F9FC] relative overflow-hidden flex flex-col justify-between">
-                      <div className="space-y-2">
-                        <div className="flex justify-between items-start gap-4">
-                          <span className="font-extrabold text-[11px] text-[#171A2B]">{rec.title}</span>
-                          {getPriorityBadge(rec.priority)}
-                        </div>
-                        <p className="text-[#4B5565] text-xxs font-semibold leading-relaxed">{rec.description}</p>
-                        <p className="text-[10px] text-[#687087] italic pt-1.5 border-t border-[#E8EAF2]">
-                          <strong>Reason:</strong> {rec.reason}
-                        </p>
-                      </div>
-                      <div className="mt-3 text-[10px] text-[#6D4AFF] flex items-center gap-1.5">
-                        <Target className="h-3.5 w-3.5 text-[#6D4AFF] shrink-0" />
-                        <span><strong>Action Plan:</strong> {rec.suggestedAction}</span>
-                      </div>
-                    </div>
+              <div className="rounded-2xl border border-[#E2E8F0] p-4 space-y-2">
+                <h6 className="font-bold text-[#111827]">Primary Concern Drivers</h6>
+                <div className="flex flex-wrap gap-1.5">
+                  {(selectedReport.aiSummary?.topNegativeTopics || []).map((t) => (
+                    <Badge key={t} variant="negative" size="sm">
+                      {t}
+                    </Badge>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="sticky bottom-0 bg-white pt-4 pb-2 mt-6 border-t border-[#E8EAF2] flex justify-end gap-2 z-10">
-              <button
-                type="button"
-                onClick={() => downloadExecReport(selectedReport._id, 'pdf')}
-                className="px-4 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs transition-all cursor-pointer"
-              >
-                Download PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedReport(null)}
-                className="px-4 py-2 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] hover:bg-[#F8F9FC] transition-colors font-bold text-xs cursor-pointer"
-              >
-                Close Report
-              </button>
+            {selectedReport.aiSummary?.mostActiveLocations &&
+              selectedReport.aiSummary.mostActiveLocations.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-[#64748B] inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5" /> Active Regions:
+                  </span>
+                  {selectedReport.aiSummary.mostActiveLocations.map((loc) => (
+                    <Badge key={loc} variant="muted" size="sm">
+                      {loc}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+            {selectedReport.aiSummary?.recommendations &&
+              selectedReport.aiSummary.recommendations.length > 0 && (
+                <div className="space-y-2.5">
+                  <h6 className="font-display text-sm font-bold text-[#111827] flex items-center gap-1.5">
+                    <Target className="h-4 w-4 text-[#635BFF]" /> Strategic Recommendations
+                  </h6>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {selectedReport.aiSummary.recommendations.map((rec, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-[#E2E8F0] bg-[#F7F8FC] p-3.5 space-y-1.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#111827]">{rec.title}</span>
+                          <Badge
+                            variant={
+                              rec.priority === 'high'
+                                ? 'negative'
+                                : rec.priority === 'medium'
+                                ? 'neutral'
+                                : 'positive'
+                            }
+                            size="sm"
+                          >
+                            {rec.priority}
+                          </Badge>
+                        </div>
+                        <p className="text-[#64748B] leading-relaxed">{rec.suggestedAction}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            <div className="pt-3 border-t border-[#E2E8F0] flex flex-wrap justify-between items-center gap-2">
+              <div className="flex gap-2">
+                {(['pdf', 'csv', 'json'] as const).map((fmt) => (
+                  <Button
+                    key={fmt}
+                    variant="secondary"
+                    size="xs"
+                    leftIcon={<Download className="h-3.5 w-3.5" />}
+                    onClick={() => downloadExecReport(selectedReport._id, fmt)}
+                  >
+                    Export {fmt.toUpperCase()}
+                  </Button>
+                ))}
+              </div>
+              <Button variant="primary" size="sm" onClick={() => setSelectedReport(null)}>
+                Close
+              </Button>
             </div>
           </div>
         )}
-      </EnterpriseModal>
+      </Modal>
 
-      {/* MANUAL UPLOAD MODAL */}
-      <EnterpriseModal
-        isOpen={showManualModal}
-        onClose={() => setShowManualModal(false)}
-        title="Upload PDF Report File"
-        icon={<Upload className="h-4.5 w-4.5 text-[#6D4AFF]" />}
-        maxWidthClass="max-w-md"
-      >
-        <div className="p-6 text-[#171A2B] text-xs font-semibold select-none">
-          <form onSubmit={handleCreateManualReport} className="space-y-4">
-            <div>
-              <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-1.5">Report Name</label>
-              <input
-                type="text"
-                value={manualName}
-                onChange={(e) => setManualName(e.target.value)}
-                placeholder="e.g. Acme Q3 Brand Report"
-                required
-                className="w-full px-4 py-2.5 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] outline-none focus:border-[#6D4AFF]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-1.5">Executive Summary Overview</label>
-              <textarea
-                value={manualSummary}
-                onChange={(e) => setManualSummary(e.target.value)}
-                placeholder="Provide a high-level executive summary of this report..."
-                rows={3}
-                className="w-full px-4 py-3 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] outline-none focus:border-[#6D4AFF]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-[#687087] uppercase tracking-widest mb-2">Select Document File (PDF)</label>
-              <input
-                type="file"
-                accept="application/pdf"
-                onChange={(e) => e.target.files && setManualFile(e.target.files[0])}
-                className="w-full text-[#687087] text-xs cursor-pointer file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#F1EDFF] file:text-[#6D4AFF] hover:file:bg-[#E7E0FF]"
-              />
-            </div>
-
-            <div className="sticky bottom-0 bg-white pt-4 pb-2 mt-4 border-t border-[#E8EAF2] flex justify-end gap-3 z-10">
-              <button
-                type="button"
-                onClick={() => setShowManualModal(false)}
-                className="px-4 py-2 rounded-xl border border-[#E8EAF2] bg-white text-[#171A2B] hover:bg-[#F8F9FC] transition-colors font-bold text-xs cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={submittingManual}
-                className="px-5 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs disabled:opacity-50 transition-all cursor-pointer"
-              >
-                {submittingManual ? 'Uploading File...' : 'Upload Document'}
-              </button>
-            </div>
-          </form>
-        </div>
-      </EnterpriseModal>
-
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        variant="danger"
+        loading={deleting}
+        title={`Delete ${deleteTarget?.name || 'Report'}?`}
+        description="This report will be permanently removed from your workspace archive."
+        confirmLabel="Delete Report"
+        cancelLabel="Cancel"
+      />
     </div>
   );
 };

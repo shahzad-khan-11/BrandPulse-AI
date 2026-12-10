@@ -1,19 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
-import { 
-  Sparkles, 
-  Send, 
-  Copy, 
-  Check, 
-  RotateCcw, 
-  AlertTriangle, 
-  ShieldAlert, 
-  Globe, 
-  Volume2, 
+import {
+  Sparkles,
+  Send,
+  Copy,
+  Check,
+  RotateCcw,
+  AlertTriangle,
+  ShieldAlert,
+  Globe,
+  Volume2,
   X,
   History,
-  ShieldCheck
+  ShieldCheck,
 } from 'lucide-react';
+import { Badge, Button, Select, Textarea, useToast } from './ui';
 
 interface Suggestion {
   style: string;
@@ -59,11 +60,13 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
   classification = 'GENUINE',
   language: initialLanguage = 'Auto Detect',
   onClose,
-  onResponseUpdated
+  onResponseUpdated,
 }) => {
+  const { success: toastSuccess, error: toastError, info: toastInfo } = useToast();
+
   const [selectedLanguage, setSelectedLanguage] = useState<string>(initialLanguage || 'Auto Detect');
   const [selectedTone, setSelectedTone] = useState<string>('Professional');
-  
+
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState<boolean>(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -76,162 +79,24 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
 
   const [confirmDispatchOpen, setConfirmDispatchOpen] = useState<boolean>(false);
   const [isPlatformConnected, setIsPlatformConnected] = useState<boolean>(false);
+  const [actionBusy, setActionBusy] = useState<boolean>(false);
 
   const [copied, setCopied] = useState<boolean>(false);
   const [historyList, setHistoryList] = useState<ResponseRecord[]>([]);
-  const [historyStats, setHistoryStats] = useState<{ generatedCount: number; selectedCount: number; dispatchedCount: number }>({
+  const [historyStats, setHistoryStats] = useState<{
+    generatedCount: number;
+    selectedCount: number;
+    dispatchedCount: number;
+  }>({
     generatedCount: 0,
     selectedCount: 0,
-    dispatchedCount: 0
+    dispatchedCount: 0,
   });
 
   const [spamConfirmed, setSpamConfirmed] = useState<boolean>(false);
 
   const isSpamOrFake = classification === 'SPAM' || classification === 'POTENTIALLY_FAKE';
   const isCritical = priority === 'critical';
-
-  // Fetch 4 AI suggestions
-  const fetchSuggestions = async () => {
-    setLoadingSuggestions(true);
-    setGenError(null);
-    try {
-      const res = await api.post(`/mentions/${mentionId}/generate-replies`, {
-        tone: selectedTone,
-        language: selectedLanguage
-      });
-      if (res.data.success && Array.isArray(res.data.data.suggestions)) {
-        setSuggestions(res.data.data.suggestions);
-      } else {
-        setGenError('Unable to generate suggestions right now.');
-      }
-    } catch (err) {
-      console.error('Failed to generate replies:', err);
-      setGenError('Unable to generate suggestions right now.');
-    } finally {
-      setLoadingSuggestions(false);
-    }
-  };
-
-  // Fetch response history
-  const fetchHistory = async () => {
-    try {
-      const res = await api.get(`/mentions/${mentionId}/responses`);
-      if (res.data.success) {
-        setHistoryList(res.data.data);
-        if (res.data.stats) {
-          setHistoryStats(res.data.stats);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load response history:', err);
-    }
-  };
-
-  useEffect(() => {
-    if (!isSpamOrFake || spamConfirmed) {
-      fetchSuggestions();
-    }
-    fetchHistory();
-  }, [mentionId, spamConfirmed]);
-
-  const handleToneOrLangChange = (newLang: string, newTone: string) => {
-    setSelectedLanguage(newLang);
-    setSelectedTone(newTone);
-    fetchSuggestions();
-  };
-
-  // Select a suggestion
-  const handleSelectSuggestion = async (index: number) => {
-    const sug = suggestions[index];
-    if (!sug) return;
-    setSelectedSuggestionIndex(index);
-    setAiGeneratedText(sug.text);
-    setEditableText(sug.text);
-
-    try {
-      const res = await api.post(`/mentions/${mentionId}/select-reply`, {
-        selectedReply: sug.text
-      });
-      if (res.data.success && res.data.data) {
-        setActiveResponseId(res.data.data._id);
-        setResponseStatus(res.data.data.status);
-        fetchHistory();
-        if (onResponseUpdated) onResponseUpdated();
-      }
-    } catch (err) {
-      console.error('Select reply failed:', err);
-    }
-  };
-
-  // Save Draft
-  const handleSaveDraft = async () => {
-    if (!editableText) return;
-    try {
-      const res = await api.post(`/mentions/${mentionId}/save-reply`, {
-        content: editableText,
-        aiGeneratedResponse: aiGeneratedText,
-        responseId: activeResponseId
-      });
-      if (res.data.success) {
-        setActiveResponseId(res.data.data._id);
-        setResponseStatus('DRAFT');
-        fetchHistory();
-        if (onResponseUpdated) onResponseUpdated();
-      }
-    } catch (err) {
-      console.error('Save draft failed:', err);
-    }
-  };
-
-  // Approve Reply
-  const handleApprove = async () => {
-    if (!editableText) return;
-    try {
-      const res = await api.post(`/mentions/${mentionId}/approve-reply`, {
-        content: editableText,
-        aiGeneratedResponse: aiGeneratedText,
-        responseId: activeResponseId
-      });
-      if (res.data.success) {
-        setActiveResponseId(res.data.data._id);
-        setResponseStatus('APPROVED');
-        fetchHistory();
-        if (onResponseUpdated) onResponseUpdated();
-      }
-    } catch (err) {
-      console.error('Approve reply failed:', err);
-    }
-  };
-
-  // Dispatch Reply
-  const handleDispatch = async () => {
-    if (!editableText) return;
-    try {
-      const res = await api.post(`/mentions/${mentionId}/dispatch`, {
-        content: editableText,
-        aiGeneratedResponse: aiGeneratedText,
-        responseId: activeResponseId,
-        isPlatformConnected
-      });
-      if (res.data.success) {
-        setActiveResponseId(res.data.data._id);
-        setResponseStatus(res.data.data.status);
-        setConfirmDispatchOpen(false);
-        fetchHistory();
-        if (onResponseUpdated) onResponseUpdated();
-      }
-    } catch (err) {
-      console.error('Dispatch reply failed:', err);
-    }
-  };
-
-  // Copy text
-  const handleCopy = () => {
-    if (!editableText) return;
-    navigator.clipboard.writeText(editableText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportReason, setReportReason] = useState('Spam');
@@ -241,6 +106,166 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
   const [restrictModalOpen, setRestrictModalOpen] = useState(false);
   const [restrictFeedback, setRestrictFeedback] = useState<string | null>(null);
 
+  const fetchSuggestions = useCallback(
+    async (langOverride?: string, toneOverride?: string) => {
+      setLoadingSuggestions(true);
+      setGenError(null);
+      try {
+        const res = await api.post(`/mentions/${mentionId}/generate-replies`, {
+          tone: toneOverride || selectedTone,
+          language: langOverride || selectedLanguage,
+        });
+        if (res.data.success && Array.isArray(res.data.data?.suggestions)) {
+          setSuggestions(res.data.data.suggestions);
+        } else {
+          setGenError('Unable to generate suggestions right now.');
+        }
+      } catch (err) {
+        console.error('Failed to generate replies:', err);
+        setGenError('Unable to generate suggestions right now.');
+      } finally {
+        setLoadingSuggestions(false);
+      }
+    },
+    [mentionId, selectedLanguage, selectedTone]
+  );
+
+  const fetchHistory = useCallback(async () => {
+    try {
+      const res = await api.get(`/mentions/${mentionId}/responses`);
+      if (res.data.success) {
+        setHistoryList(res.data.data || []);
+        if (res.data.stats) {
+          setHistoryStats(res.data.stats);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load response history:', err);
+    }
+  }, [mentionId]);
+
+  useEffect(() => {
+    if (!isSpamOrFake || spamConfirmed) {
+      fetchSuggestions();
+    }
+    fetchHistory();
+  }, [mentionId, isSpamOrFake, spamConfirmed, fetchSuggestions, fetchHistory]);
+
+  const handleToneOrLangChange = (newLang: string, newTone: string) => {
+    setSelectedLanguage(newLang);
+    setSelectedTone(newTone);
+    fetchSuggestions(newLang, newTone);
+  };
+
+  const handleSelectSuggestion = async (index: number) => {
+    const sug = suggestions[index];
+    if (!sug) return;
+    setSelectedSuggestionIndex(index);
+    setAiGeneratedText(sug.text);
+    setEditableText(sug.text);
+
+    try {
+      const res = await api.post(`/mentions/${mentionId}/select-reply`, {
+        selectedReply: sug.text,
+      });
+      if (res.data.success && res.data.data) {
+        setActiveResponseId(res.data.data._id);
+        setResponseStatus(res.data.data.status);
+        fetchHistory();
+        onResponseUpdated?.();
+      }
+    } catch (err) {
+      console.error('Select reply failed:', err);
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    if (!editableText) return;
+    setActionBusy(true);
+    try {
+      const res = await api.post(`/mentions/${mentionId}/save-reply`, {
+        content: editableText,
+        aiGeneratedResponse: aiGeneratedText,
+        responseId: activeResponseId,
+      });
+      if (res.data.success) {
+        setActiveResponseId(res.data.data._id);
+        setResponseStatus('DRAFT');
+        toastSuccess('Draft saved', 'Your reply draft is stored in response history.');
+        fetchHistory();
+        onResponseUpdated?.();
+      }
+    } catch (err) {
+      console.error('Save draft failed:', err);
+      toastError('Save failed', 'Could not save draft right now.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!editableText) return;
+    setActionBusy(true);
+    try {
+      const res = await api.post(`/mentions/${mentionId}/approve-reply`, {
+        content: editableText,
+        aiGeneratedResponse: aiGeneratedText,
+        responseId: activeResponseId,
+      });
+      if (res.data.success) {
+        setActiveResponseId(res.data.data._id);
+        setResponseStatus('APPROVED');
+        toastSuccess('Reply approved', 'Ready to dispatch when connected.');
+        fetchHistory();
+        onResponseUpdated?.();
+      }
+    } catch (err) {
+      console.error('Approve reply failed:', err);
+      toastError('Approval failed', 'Could not approve reply.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleDispatch = async () => {
+    if (!editableText) return;
+    setActionBusy(true);
+    try {
+      const res = await api.post(`/mentions/${mentionId}/dispatch`, {
+        content: editableText,
+        aiGeneratedResponse: aiGeneratedText,
+        responseId: activeResponseId,
+        isPlatformConnected,
+      });
+      if (res.data.success) {
+        setActiveResponseId(res.data.data._id);
+        setResponseStatus(res.data.data.status);
+        setConfirmDispatchOpen(false);
+        toastInfo(
+          res.data.data.status === 'SENT' ? 'Reply dispatched' : 'Reply simulated & logged',
+          res.data.data.status === 'SENT'
+            ? `Sent to @${author} on ${platform}.`
+            : 'Saved in response history (live platform posting not connected).'
+        );
+        fetchHistory();
+        onResponseUpdated?.();
+      }
+    } catch (err) {
+      console.error('Dispatch reply failed:', err);
+      toastError('Dispatch failed', 'Could not dispatch reply.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleCopy = () => {
+    if (!editableText) return;
+    navigator.clipboard.writeText(editableText);
+    setCopied(true);
+    toastSuccess('Copied to clipboard');
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   const handleReportSubmit = async () => {
     try {
       const res = await api.post(`/mentions/${mentionId}/report`, {
@@ -248,14 +273,15 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
         notes: reportNotes,
       });
       if (res.data.success) {
-        setReportFeedback(res.data.message || 'Report case submitted successfully.');
+        setReportFeedback(res.data.message || 'Report case submitted.');
         setTimeout(() => {
           setReportFeedback(null);
           setReportModalOpen(false);
-        }, 3000);
+        }, 2200);
       }
-    } catch (err: any) {
-      setReportFeedback(err.response?.data?.message || 'Report submission failed.');
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { data?: { message?: string } } };
+      setReportFeedback(apiErr.response?.data?.message || 'Report submission failed.');
     }
   };
 
@@ -266,140 +292,124 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
         isPlatformConnected,
       });
       if (res.data.success) {
-        setRestrictFeedback(res.data.message || 'Content restricted successfully.');
+        setRestrictFeedback(res.data.message || 'Content restricted.');
         setTimeout(() => {
           setRestrictFeedback(null);
           setRestrictModalOpen(false);
-        }, 3000);
+        }, 2200);
       }
-    } catch (err: any) {
-      setRestrictFeedback(err.response?.data?.message || 'Restriction failed.');
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { data?: { message?: string } } };
+      setRestrictFeedback(apiErr.response?.data?.message || 'Restriction failed.');
     }
   };
 
   return (
-    <div className="mt-4 p-5 rounded-2xl bg-white border border-[#6D4AFF]/25 text-[#171A2B] space-y-5 animate-slide-up shadow-[0_12px_32px_-12px_rgba(23,26,43,0.12)] relative">
-      
+    <div className="rounded-2xl bg-white border border-[#E2E8F0] p-4 sm:p-5 text-[#111827] space-y-4 shadow-sm">
       {/* Header Bar */}
-      <div className="flex flex-wrap justify-between items-center pb-3 border-b border-[#E8EAF2] gap-2">
+      <div className="flex flex-wrap justify-between items-center pb-3 border-b border-[#E2E8F0] gap-2">
         <div>
-          <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-widest block">
-            REPLY COMPOSER &amp; CONTENT ACTIONS
+          <span className="text-[11px] font-bold text-[#635BFF] uppercase tracking-wider block">
+            AI Reply Composer
           </span>
-          <h4 className="font-extrabold text-sm text-[#171A2B] flex items-center gap-2 mt-0.5">
+          <h4 className="font-display font-bold text-sm text-[#111827] flex items-center gap-2 mt-0.5">
             <span>Replying to @{author}</span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-[#F8F9FC] text-[#687087] uppercase tracking-wider font-bold border border-[#E8EAF2]">
+            <Badge variant="muted" size="sm">
               {platform}
-            </span>
+            </Badge>
           </h4>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Report Button */}
-          <button
-            onClick={() => setReportModalOpen(true)}
-            className="px-3 py-1 rounded-lg bg-[#FFF8EB] hover:bg-[#FEECC8] text-[#C87D0A] border border-[#F4A62A]/30 text-xs font-bold transition-all cursor-pointer"
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            onClick={() => setReportModalOpen((prev) => !prev)}
           >
             Report
-          </button>
-
-          {/* Restrict Button */}
-          <button
-            onClick={() => setRestrictModalOpen(true)}
-            className="px-3 py-1 rounded-lg bg-[#FFF0F3] hover:bg-[#FFE3EA] text-[#EF476F] border border-[#EF476F]/25 text-xs font-bold transition-all cursor-pointer"
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            size="xs"
+            onClick={() => setRestrictModalOpen((prev) => !prev)}
           >
             Restrict
-          </button>
-
-          <button 
-            onClick={onClose} 
-            className="p-1 rounded-lg hover:bg-[#F8F9FC] text-[#687087] hover:text-[#171A2B] transition-colors cursor-pointer"
+          </Button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close reply composer"
+            className="h-8 w-8 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#111827] hover:bg-[#F7F8FC] transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* REPORT MODAL OVERLAY */}
+      {/* Report Panel */}
       {reportModalOpen && (
-        <div className="p-4 rounded-xl bg-[#FFF8EB] border border-[#F4A62A]/35 space-y-3 animate-fade-in">
-          <h5 className="font-bold text-xs text-[#C87D0A] flex items-center gap-1.5">
+        <div className="p-4 rounded-xl bg-[#FFFBEB] border border-[#D97706]/25 space-y-3">
+          <h5 className="font-bold text-xs text-[#D97706] flex items-center gap-1.5">
             <AlertTriangle className="h-4 w-4" /> Report Content Case
           </h5>
           {reportFeedback ? (
-            <p className="text-xs text-[#16A36A] font-bold">{reportFeedback}</p>
+            <p className="text-xs text-[#0D9488] font-semibold">{reportFeedback}</p>
           ) : (
             <>
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#687087] uppercase">Reason:</label>
-                <select
-                  value={reportReason}
-                  onChange={(e) => setReportReason(e.target.value)}
-                  className="w-full p-2 rounded-lg bg-white border border-[#E8EAF2] text-xs text-[#171A2B] outline-none"
-                >
-                  <option value="Spam">Spam</option>
-                  <option value="Fake Review">Fake Review</option>
-                  <option value="Fake News">Fake News</option>
-                  <option value="Harassment">Harassment</option>
-                  <option value="Misleading Content">Misleading Content</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#687087] uppercase">Optional Notes:</label>
-                <input
-                  type="text"
-                  value={reportNotes}
-                  onChange={(e) => setReportNotes(e.target.value)}
-                  placeholder="Provide additional details..."
-                  className="w-full p-2 rounded-lg bg-white border border-[#E8EAF2] text-xs text-[#171A2B] outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  onClick={() => setReportModalOpen(false)}
-                  className="px-3 py-1 rounded-lg bg-white border border-[#E8EAF2] text-xs text-[#687087] font-semibold cursor-pointer"
-                >
+              <Select
+                label="Reason"
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+              >
+                <option value="Spam">Spam</option>
+                <option value="Fake Review">Fake Review</option>
+                <option value="Fake News">Fake News</option>
+                <option value="Harassment">Harassment</option>
+                <option value="Misleading Content">Misleading Content</option>
+                <option value="Other">Other</option>
+              </Select>
+              <input
+                type="text"
+                value={reportNotes}
+                onChange={(e) => setReportNotes(e.target.value)}
+                placeholder="Optional moderation notes..."
+                className="w-full h-9 px-3 rounded-xl bg-white border border-[#E2E8F0] text-xs text-[#111827] outline-none focus:border-[#635BFF]"
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="secondary" size="xs" onClick={() => setReportModalOpen(false)}>
                   Cancel
-                </button>
-                <button
-                  onClick={handleReportSubmit}
-                  className="px-3.5 py-1 rounded-lg bg-[#F4A62A] text-white font-bold text-xs cursor-pointer"
-                >
+                </Button>
+                <Button type="button" variant="primary" size="xs" onClick={handleReportSubmit}>
                   Submit Report
-                </button>
+                </Button>
               </div>
             </>
           )}
         </div>
       )}
 
-      {/* RESTRICT MODAL OVERLAY */}
+      {/* Restrict Panel */}
       {restrictModalOpen && (
-        <div className="p-4 rounded-xl bg-[#FFF0F3] border border-[#EF476F]/30 space-y-3 animate-fade-in">
-          <h5 className="font-bold text-xs text-[#EF476F] flex items-center gap-1.5">
+        <div className="p-4 rounded-xl bg-[#FFE4E6]/50 border border-[#E11D48]/25 space-y-3">
+          <h5 className="font-bold text-xs text-[#E11D48] flex items-center gap-1.5">
             <ShieldAlert className="h-4 w-4" /> Restrict Content
           </h5>
           {restrictFeedback ? (
-            <p className="text-xs text-[#16A36A] font-bold">{restrictFeedback}</p>
+            <p className="text-xs text-[#0D9488] font-semibold">{restrictFeedback}</p>
           ) : (
             <>
-              <p className="text-xs text-[#171A2B]">Are you sure you want to restrict this content?</p>
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  onClick={() => setRestrictModalOpen(false)}
-                  className="px-3 py-1 rounded-lg bg-white border border-[#E8EAF2] text-xs text-[#687087] font-semibold cursor-pointer"
-                >
+              <p className="text-xs text-[#111827]">
+                Mark this mention as restricted in moderation history?
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="secondary" size="xs" onClick={() => setRestrictModalOpen(false)}>
                   Cancel
-                </button>
-                <button
-                  onClick={handleRestrictSubmit}
-                  className="px-3.5 py-1 rounded-lg bg-[#EF476F] text-white font-bold text-xs cursor-pointer"
-                >
+                </Button>
+                <Button type="button" variant="danger" size="xs" onClick={handleRestrictSubmit}>
                   Confirm Restrict
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -407,42 +417,40 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
       )}
 
       {/* Original Message Preview */}
-      <div className="p-3 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] text-xs text-[#4B5565] space-y-1">
-        <span className="text-[10px] font-bold text-[#687087] uppercase tracking-wider block">Original Message:</span>
-        <p className="italic text-[#171A2B]">"{content}"</p>
+      <div className="p-3 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0] text-xs text-[#64748B] space-y-1">
+        <span className="text-[11px] font-semibold text-[#64748B] uppercase tracking-wider block">
+          Original Conversation
+        </span>
+        <p className="text-[#111827] leading-relaxed">&ldquo;{content}&rdquo;</p>
       </div>
 
       {/* Warning for Spam / Fake Mentions */}
       {isSpamOrFake && !spamConfirmed && (
-        <div className="p-4 rounded-xl bg-[#FFF8EB] border border-[#F4A62A]/30 text-[#171A2B] text-xs space-y-3">
-          <div className="flex items-center gap-2 font-bold text-sm text-[#C87D0A]">
+        <div className="p-4 rounded-xl bg-[#FFFBEB] border border-[#D97706]/25 text-[#111827] text-xs space-y-2.5">
+          <div className="flex items-center gap-2 font-bold text-sm text-[#D97706]">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>Potential spam/fake content detected.</span>
+            <span>Potential spam or unverified content detected</span>
           </div>
-          <p className="text-xxs text-[#687087]">
-            This mention was flagged as <strong>{classification}</strong>. Automated replies are paused until reviewed.
+          <p className="text-xs text-[#64748B]">
+            This mention was classified as <strong>{classification}</strong>. Confirm below if you still want to draft a response.
           </p>
-          <button
-            onClick={() => setSpamConfirmed(true)}
-            className="px-3.5 py-1.5 rounded-lg bg-[#F4A62A] hover:bg-[#DF951D] text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            Review Before Reply
-          </button>
+          <Button type="button" variant="secondary" size="xs" onClick={() => setSpamConfirmed(true)}>
+            Review &amp; Draft Anyway
+          </Button>
         </div>
       )}
 
-      {/* Main Composer Content */}
       {(!isSpamOrFake || spamConfirmed) && (
         <>
-          {/* Controls Bar: Language & Tone */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2]">
-            <div className="flex items-center gap-2">
-              <Globe className="h-3.5 w-3.5 text-[#6D4AFF] shrink-0" />
-              <span className="text-xxs font-bold text-[#687087] uppercase">Language:</span>
+          {/* Language & Tone Controls */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0]">
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#111827]">
+              <Globe className="h-3.5 w-3.5 text-[#635BFF] shrink-0" />
+              <span className="text-[#64748B] shrink-0">Language</span>
               <select
                 value={selectedLanguage}
                 onChange={(e) => handleToneOrLangChange(e.target.value, selectedTone)}
-                className="px-2.5 py-1 rounded-lg bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none cursor-pointer focus:border-[#6D4AFF]"
+                className="flex-1 h-8 px-2.5 rounded-lg bg-white border border-[#E2E8F0] text-xs font-semibold text-[#111827] outline-none cursor-pointer focus:border-[#635BFF]"
               >
                 <option value="Auto Detect">Auto Detect</option>
                 <option value="English">English</option>
@@ -450,15 +458,15 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
                 <option value="Hinglish">Hinglish</option>
                 <option value="Regional">Regional Language</option>
               </select>
-            </div>
+            </label>
 
-            <div className="flex items-center gap-2">
-              <Volume2 className="h-3.5 w-3.5 text-[#6D4AFF] shrink-0" />
-              <span className="text-xxs font-bold text-[#687087] uppercase">Tone:</span>
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#111827]">
+              <Volume2 className="h-3.5 w-3.5 text-[#635BFF] shrink-0" />
+              <span className="text-[#64748B] shrink-0">Tone</span>
               <select
                 value={selectedTone}
                 onChange={(e) => handleToneOrLangChange(selectedLanguage, e.target.value)}
-                className="px-2.5 py-1 rounded-lg bg-white border border-[#E8EAF2] text-xs font-bold text-[#171A2B] outline-none cursor-pointer focus:border-[#6D4AFF]"
+                className="flex-1 h-8 px-2.5 rounded-lg bg-white border border-[#E2E8F0] text-xs font-semibold text-[#111827] outline-none cursor-pointer focus:border-[#635BFF]"
               >
                 <option value="Professional">Professional</option>
                 <option value="Friendly">Friendly</option>
@@ -467,20 +475,21 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
                 <option value="Short">Short</option>
                 <option value="Detailed">Detailed</option>
               </select>
-            </div>
+            </label>
           </div>
 
-          {/* AI SUGGESTED RESPONSES (4 SUGGESTIONS) */}
-          <div className="space-y-3">
+          {/* AI Suggested Responses */}
+          <div className="space-y-2.5">
             <div className="flex justify-between items-center">
-              <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-widest flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-[#6D4AFF]" />
-                AI SUGGESTED RESPONSES (4 Options)
+              <span className="text-xs font-bold text-[#635BFF] flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5" />
+                AI Suggested Responses
               </span>
               <button
-                onClick={fetchSuggestions}
+                type="button"
+                onClick={() => fetchSuggestions()}
                 disabled={loadingSuggestions}
-                className="text-xxs font-bold text-[#6D4AFF] hover:text-[#5835EB] flex items-center gap-1 transition-colors cursor-pointer"
+                className="text-xs font-semibold text-[#635BFF] hover:text-[#4F46E5] flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <RotateCcw className={`h-3 w-3 ${loadingSuggestions ? 'animate-spin' : ''}`} />
                 <span>Regenerate</span>
@@ -488,223 +497,216 @@ const ReplyComposer: React.FC<ReplyComposerProps> = ({
             </div>
 
             {loadingSuggestions ? (
-              <div className="py-8 text-center text-xs text-[#687087] font-bold flex items-center justify-center gap-2">
-                <div className="animate-spin h-4 w-4 border-2 border-[#6D4AFF] border-t-transparent rounded-full" />
-                <span>Generating 4 tailored AI suggestions...</span>
+              <div className="py-6 text-center text-xs text-[#64748B] font-medium flex items-center justify-center gap-2">
+                <div className="animate-spin h-4 w-4 border-2 border-[#635BFF] border-t-transparent rounded-full" />
+                <span>Generating reply options...</span>
               </div>
             ) : genError ? (
-              <div className="p-3 rounded-xl bg-[#FFF0F3] border border-[#EF476F]/25 text-[#EF476F] text-xs text-center font-bold">
+              <div className="p-3 rounded-xl bg-[#FFE4E6]/60 border border-[#FFE4E6] text-[#E11D48] text-xs text-center font-semibold">
                 {genError}
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {suggestions.map((sug, idx) => (
-                  <div
+                  <button
                     key={idx}
-                    className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between space-y-2 text-xs ${
+                    type="button"
+                    onClick={() => handleSelectSuggestion(idx)}
+                    className={`text-left p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-2 text-xs cursor-pointer ${
                       selectedSuggestionIndex === idx
-                        ? 'bg-[#F1EDFF] border-[#6D4AFF] text-[#171A2B]'
-                        : 'bg-[#F8F9FC] border-[#E8EAF2] hover:border-[#6D4AFF]/35 text-[#4B5565]'
+                        ? 'bg-[#EDE9FE]/55 border-[#635BFF] text-[#111827] shadow-xs'
+                        : 'bg-[#F7F8FC] border-[#E2E8F0] hover:border-[#C7D2FE] text-[#111827]'
                     }`}
                   >
-                    <div className="flex justify-between items-center">
-                      <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-white text-[#6D4AFF] border border-[#6D4AFF]/20">
+                    <div className="flex justify-between items-center w-full">
+                      <Badge variant={selectedSuggestionIndex === idx ? 'purple' : 'muted'} size="sm">
                         {sug.style || `Option ${idx + 1}`}
-                      </span>
+                      </Badge>
                       {selectedSuggestionIndex === idx && (
-                        <span className="text-[9px] font-bold text-[#16A36A] flex items-center gap-1">
+                        <span className="text-[11px] font-semibold text-[#0D9488] flex items-center gap-1">
                           <Check className="h-3 w-3" /> Selected
                         </span>
                       )}
                     </div>
-                    <p className="leading-relaxed text-xs text-[#171A2B]">"{sug.text}"</p>
-                    <button
-                      onClick={() => handleSelectSuggestion(idx)}
-                      className={`w-full py-1.5 rounded-lg text-xxs font-bold transition-all cursor-pointer ${
-                        selectedSuggestionIndex === idx
-                          ? 'bg-[#6D4AFF] text-white'
-                          : 'bg-white hover:bg-[#F1EDFF] text-[#171A2B] border border-[#E8EAF2]'
-                      }`}
-                    >
-                      {selectedSuggestionIndex === idx ? 'Selected Reply ✓' : 'Use This Reply'}
-                    </button>
-                  </div>
+                    <p className="leading-relaxed text-xs text-[#111827]">&ldquo;{sug.text}&rdquo;</p>
+                  </button>
                 ))}
               </div>
             )}
           </div>
 
-          {/* EDITABLE RESPONSE EDITOR */}
-          {editableText && (
-            <div className="space-y-3 pt-3 border-t border-[#E8EAF2]">
-              <div className="flex justify-between items-center">
-                <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-widest">
-                  Selected Response Editor
-                </span>
+          {/* Editable Draft Box */}
+          <div className="space-y-3 pt-2 border-t border-[#E2E8F0]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-[#111827]">Draft Response</span>
                 {responseStatus && (
-                  <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
-                    responseStatus === 'SENT' || responseStatus === 'SIMULATED' ? 'bg-[#E8F8F0] text-[#16A36A] border-[#16A36A]/20' :
-                    responseStatus === 'APPROVED' ? 'bg-[#F1EDFF] text-[#6D4AFF] border-[#6D4AFF]/20' :
-                    responseStatus === 'FAILED' ? 'bg-[#FFF0F3] text-[#EF476F] border-[#EF476F]/20' :
-                    'bg-[#FFF8EB] text-[#C87D0A] border-[#F4A62A]/25'
-                  }`}>
-                    STATUS: {responseStatus}
-                  </span>
+                  <Badge
+                    variant={
+                      responseStatus === 'SENT' || responseStatus === 'APPROVED'
+                        ? 'positive'
+                        : responseStatus === 'FAILED'
+                        ? 'negative'
+                        : 'purple'
+                    }
+                    size="sm"
+                  >
+                    {responseStatus}
+                  </Badge>
                 )}
               </div>
-
-              <textarea
-                value={editableText}
-                onChange={(e) => setEditableText(e.target.value)}
-                rows={3}
-                className="w-full p-3 rounded-xl bg-white border border-[#E8EAF2] text-xs text-[#171A2B] outline-none focus:border-[#6D4AFF] font-sans leading-relaxed"
-                placeholder="Edit your reply before sending..."
-              />
-
-              {/* AI RESPONSE SAFETY CHECK STATUS */}
-              <div className="p-2.5 rounded-xl bg-[#E8F8F0] border border-[#16A36A]/20 text-xxs text-[#16A36A] font-bold flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-[#16A36A]" />
-                  AI RESPONSE SAFETY CHECK: <strong className="text-[#171A2B]">SAFE</strong> (Tone: Professional, No Abusive Terms)
-                </span>
-                <span className="text-[9px] text-[#687087] uppercase">Verified</span>
-              </div>
-
-              {/* CRITICAL PRIORITY REQUIREMENT */}
               {isCritical && (
-                <div className="p-3 rounded-xl bg-[#FFF0F3] border border-[#EF476F]/25 text-[#171A2B] text-xs space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold uppercase text-[10px] tracking-wider text-[#EF476F]">
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                    <span>CRITICAL RESPONSE REQUIRED</span>
-                  </div>
-                  <p className="text-xxs text-[#4B5565]">
-                    Workflow: Review → Select Reply → Edit → Approve → Dispatch. Automatic dispatch is restricted for critical mentions.
-                  </p>
-                </div>
+                <Badge variant="negative" size="sm">
+                  High Priority Mention
+                </Badge>
               )}
-
-              {/* Action Buttons Row */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleCopy}
-                    className="px-3 py-1.5 rounded-xl bg-[#F8F9FC] hover:bg-[#F1EDFF] text-[#171A2B] border border-[#E8EAF2] text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {copied ? <Check className="h-3.5 w-3.5 text-[#16A36A]" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copied ? 'Copied!' : 'Copy'}</span>
-                  </button>
-
-                  <button
-                    onClick={handleSaveDraft}
-                    className="px-3 py-1.5 rounded-xl bg-[#F8F9FC] hover:bg-[#F1EDFF] text-[#171A2B] border border-[#E8EAF2] text-xs font-bold transition-all cursor-pointer"
-                  >
-                    Save Draft
-                  </button>
-
-                  <button
-                    onClick={handleApprove}
-                    className="px-3 py-1.5 rounded-xl bg-[#F1EDFF] hover:bg-[#E7E0FF] text-[#6D4AFF] border border-[#6D4AFF]/20 text-xs font-bold transition-all cursor-pointer"
-                  >
-                    Approve
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => setConfirmDispatchOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-extrabold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Dispatch Reply</span>
-                </button>
-              </div>
             </div>
-          )}
 
-          {/* Confirm Dispatch Modal Overlay */}
-          {confirmDispatchOpen && (
-            <div className="p-4 rounded-xl bg-[#F8F9FC] border border-[#6D4AFF]/30 space-y-3 animate-fade-in">
-              <h5 className="font-bold text-xs text-[#171A2B]">Send this reply to @{author}?</h5>
-              <p className="text-xxs text-[#4B5565]">"{editableText}"</p>
-              
-              <div className="flex items-center gap-2 pt-1">
-                <label className="flex items-center gap-1.5 text-xxs text-[#687087] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isPlatformConnected}
-                    onChange={(e) => setIsPlatformConnected(e.target.checked)}
-                    className="rounded border-[#E8EAF2] text-[#6D4AFF]"
-                  />
-                  <span>Simulate Real Platform API Connected</span>
-                </label>
+            <Textarea
+              rows={3}
+              value={editableText}
+              onChange={(e) => setEditableText(e.target.value)}
+              placeholder="Choose an AI suggestion above or write your custom response..."
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  leftIcon={copied ? <Check className="h-3.5 w-3.5 text-[#0D9488]" /> : <Copy className="h-3.5 w-3.5" />}
+                  onClick={handleCopy}
+                  disabled={!editableText}
+                >
+                  {copied ? 'Copied' : 'Copy'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  onClick={handleSaveDraft}
+                  disabled={!editableText || actionBusy}
+                >
+                  Save Draft
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  leftIcon={<ShieldCheck className="h-3.5 w-3.5 text-[#0D9488]" />}
+                  onClick={handleApprove}
+                  disabled={!editableText || actionBusy}
+                >
+                  Approve
+                </Button>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Send className="h-3.5 w-3.5" />}
+                onClick={() => setConfirmDispatchOpen(true)}
+                disabled={!editableText || actionBusy}
+              >
+                Dispatch Reply
+              </Button>
+            </div>
+          </div>
+
+          {/* Confirm Dispatch Inline Card */}
+          {confirmDispatchOpen && (
+            <div className="p-4 rounded-xl bg-[#F7F8FC] border border-[#635BFF]/30 space-y-3">
+              <h5 className="font-bold text-xs text-[#111827]">Confirm reply log / dispatch to @{author}?</h5>
+              <p className="text-xs text-[#64748B]">&ldquo;{editableText}&rdquo;</p>
+              <label className="flex items-center gap-2 text-xs text-[#64748B] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isPlatformConnected}
+                  onChange={(e) => setIsPlatformConnected(e.target.checked)}
+                  className="rounded border-[#E2E8F0] text-[#635BFF] focus:ring-[#635BFF]"
+                />
+                <span>Simulate live platform delivery (workspace sandbox mode)</span>
+              </label>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
                   onClick={() => setConfirmDispatchOpen(false)}
-                  className="px-3 py-1.5 rounded-lg bg-white border border-[#E8EAF2] text-[#687087] text-xs font-bold hover:bg-[#F8F9FC] cursor-pointer"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="xs"
+                  loading={actionBusy}
                   onClick={handleDispatch}
-                  className="px-4 py-1.5 rounded-lg bg-[#6D4AFF] text-white text-xs font-extrabold hover:bg-[#5835EB] cursor-pointer"
                 >
-                  Confirm &amp; Dispatch
-                </button>
+                  Confirm &amp; Save
+                </Button>
               </div>
             </div>
           )}
 
-          {/* RESPONSE HISTORY SECTION */}
+          {/* Response History */}
           {historyList.length > 0 && (
-            <div className="space-y-3 pt-4 border-t border-[#E8EAF2]">
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-[10px] font-extrabold text-[#6D4AFF] uppercase tracking-widest flex items-center gap-1.5">
-                  <History className="h-3.5 w-3.5 text-[#6D4AFF]" />
-                  Response History ({historyStats.dispatchedCount} Dispatched · {historyList.length} Records)
+            <div className="space-y-2.5 pt-3 border-t border-[#E2E8F0]">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-[#635BFF] flex items-center gap-1.5">
+                  <History className="h-3.5 w-3.5" />
+                  Response History ({historyStats.dispatchedCount} dispatched · {historyList.length} total)
                 </span>
               </div>
-
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
                 {historyList.map((rec) => (
-                  <div key={rec._id} className="p-3 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] text-xs flex justify-between items-center gap-3">
-                    <div className="space-y-0.5">
+                  <div
+                    key={rec._id}
+                    className="p-3 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0] text-xs flex justify-between items-center gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2">
-                        <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded border ${
-                          rec.status === 'SENT' ? 'bg-[#E8F8F0] text-[#16A36A] border-[#16A36A]/20' :
-                          rec.status === 'SIMULATED' ? 'bg-[#EAF2FF] text-[#4785F5] border-[#4785F5]/20' :
-                          rec.status === 'APPROVED' ? 'bg-[#F1EDFF] text-[#6D4AFF] border-[#6D4AFF]/20' :
-                          rec.status === 'FAILED' ? 'bg-[#FFF0F3] text-[#EF476F] border-[#EF476F]/20' :
-                          'bg-white text-[#687087] border-[#E8EAF2]'
-                        }`}>
+                        <Badge
+                          variant={
+                            rec.status === 'SENT'
+                              ? 'positive'
+                              : rec.status === 'FAILED'
+                              ? 'negative'
+                              : rec.status === 'APPROVED' || rec.status === 'SIMULATED'
+                              ? 'purple'
+                              : 'muted'
+                          }
+                          size="sm"
+                        >
                           {rec.status}
-                        </span>
-                        <span className="text-[10px] text-[#687087] font-mono">
+                        </Badge>
+                        <span className="text-[11px] text-[#64748B] font-mono">
                           {new Date(rec.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
-                      <p className="text-[#171A2B] text-xs truncate max-w-sm">"{rec.content}"</p>
+                      <p className="text-[#111827] text-xs truncate">&ldquo;{rec.content}&rdquo;</p>
                     </div>
-
-                    <button
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
                       onClick={() => {
                         setEditableText(rec.content);
                         setActiveResponseId(rec._id);
                         setResponseStatus(rec.status);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#F1EDFF] border border-[#E8EAF2] text-[#171A2B] text-xxs font-bold shrink-0 cursor-pointer"
                     >
-                      View / Use
-                    </button>
+                      Load
+                    </Button>
                   </div>
                 ))}
               </div>
             </div>
           )}
-
         </>
       )}
-
     </div>
   );
 };

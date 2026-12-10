@@ -1,182 +1,312 @@
 import BrandRepository from '../repositories/BrandRepository.js';
 import BrandMentionRepository from '../repositories/BrandMentionRepository.js';
+import MonitoringJob from '../models/MonitoringJob.js';
 import { buildTenantScope } from '../utils/tenantScope.js';
-import { analyzeRegionalContent } from '../services/aiService.js';
-import { analyzeMentionThreats } from '../services/threatService.js';
-import { resolveLocationForMention } from '../services/locationService.js';
-import { dispatchWebhook } from '../services/webhookService.js';
-import WorkflowLog from '../models/WorkflowLog.js';
 import { pushNotification } from '../services/notificationService.js';
 import { sendBrandCreatedEmail, sendBrandUpdatedEmail, sendBrandDeletedEmail } from '../services/emailService.js';
+import { syncAndAnalyzeNewsForBrand } from '../services/newsService.js';
+import { getProviderCapabilities, isSafeExternalUrl } from '../services/providerRegistry.js';
+import { searchBusinessPlaces } from '../services/placesService.js';
 import logger from '../config/logger.js';
 
-// @desc    Create a new brand
-// @route   POST /api/brands
-// @access  Private
-export const createBrand = async (req, res, next) => {
-  const { name, keywords, industry, description, website, country, state, city, region } = req.body;
+const activeBrandJobs = new Map();
 
-  try {
-    const brand = await BrandRepository.create({
-      name,
-      keywords,
-      industry: industry || 'E-commerce',
-      description: description || '',
-      website: website || '',
-      organization: req.user.organization || null,
-      createdBy: req.user._id,
-      country: country || 'India',
-      state: state || 'Delhi',
-      city: city || 'Delhi',
-      region: region || 'North India',
-    });
+/**
+ * Executes a persistent MonitoringJob in MongoDB while preventing concurrent duplicate syncs per brand.
+ */
+export const runBrandMonitoringJob = async ({ brand, user, triggerType = 'manual', dateRange = '7d' }) => {
+  const brandKey = String(brand._id);
+  if (activeBrandJobs.has(brandKey)) {
+    return activeBrandJobs.get(brandKey);
+  }
 
-    // Create workspace notification
-    await pushNotification({
-      userId: req.user._id,
-      organizationId: req.user.organization || null,
-      brandId: brand._id,
-      title: 'Brand Created',
-      message: `Brand "${brand.name}" has been successfully added to your workspace.`,
-      category: 'workspace',
-      priority: 'INFO'
-    });
+  const job = await MonitoringJob.create({
+    brand: brand._id,
+    organization: brand.organization || user?.organization || null,
+    triggeredBy: user?._id || null,
+    triggerType,
+    status: 'running',
+    progressPct: 15,
+    currentStep: 'Collecting real data from configured providers...',
+    startedAt: new Date(),
+  });
 
-    // Send brand created email notification to authenticated user
+  await BrandRepository.model.updateOne(
+    { _id: brand._id },
+    { $set: { monitoringStatus: 'syncing' } }
+  );
+
+  const runner = (async () => {
     try {
-      await sendBrandCreatedEmail(req.user.email, req.user.name, brand.name, region || 'North India');
-    } catch (emailErr) {
-      logger.error(`[BrandController] Brand created email failed for ${req.user.email}: ${emailErr.message}`);
+      const syncResult = await syncAndAnalyzeNewsForBrand({
+        brandDoc: brand,
+        user,
+        dateRange,
+        force: true,
+      });
+
+      const providerRuns = (syncResult.providers || []).map((p) => ({
+        name: p.name,
+        status: p.status === 'connected' ? 'completed' : p.status === 'unavailable' ? 'unavailable' : 'failed',
+        fetchedCount: Number(p.fetchedCount) || 0,
+        savedCount: 0,
+        duplicatesSkipped: 0,
+        error: p.message || null,
+      }));
+
+      const totalFetched = providerRuns.reduce((s, p) => s + p.fetchedCount, 0);
+      const anyFailed = providerRuns.some((p) => p.status === 'failed');
+      const finalStatus = anyFailed && syncResult.newlyFetched === 0 ? 'partial' : 'completed';
+
+      job.status = finalStatus;
+      job.progressPct = 100;
+      job.currentStep = `Retrieved ${syncResult.newlyFetched || 0} new record(s) across ${providerRuns.length} provider(s).`;
+      job.providers = providerRuns;
+      job.recordsFetched = totalFetched;
+      job.recordsSaved = syncResult.newlyFetched || 0;
+      job.duplicatesSkipped = syncResult.duplicatesSkipped || 0;
+      job.analyzedCount = Math.max(0, (syncResult.newlyFetched || 0) - (syncResult.analysisFailures || 0));
+      job.analysisFailures = syncResult.analysisFailures || 0;
+      job.completedAt = new Date();
+      await job.save();
+
+      await BrandRepository.model.updateOne(
+        { _id: brand._id },
+        { $set: { monitoringStatus: finalStatus, lastSyncedAt: job.completedAt } }
+      );
+
+      return { job, syncResult };
+    } catch (err) {
+      job.status = 'failed';
+      job.progressPct = 100;
+      job.currentStep = 'Monitoring job encountered an error.';
+      job.errorMessage = err.message;
+      job.completedAt = new Date();
+      await job.save();
+
+      await BrandRepository.model.updateOne(
+        { _id: brand._id },
+        { $set: { monitoringStatus: 'failed' } }
+      );
+      throw err;
+    } finally {
+      activeBrandJobs.delete(brandKey);
     }
+  })();
 
-    // We return the response immediately to keep creation instantaneous
-    res.status(201).json({ success: true, data: brand });
+  activeBrandJobs.set(brandKey, runner);
+  return runner;
+};
 
-    // Generate dynamic regional mock mentions for the new brand (1 template to stay under daily limits)
-    const mockTemplates = [
-      {
-        source: 'twitter',
-        author: '@tech_guru',
-        content: `Just got my hands on the new features from ${brand.name}! This is absolutely amazing and makes our workflow 10x faster. Highly recommended.`,
-        daysAgo: 0,
-      },
-    ];
-
-    // Run dynamic initial mentions sync sequentially in the background with delays to protect the Gemini API key from rate limits
-    setTimeout(async () => {
-      try {
-        // Create an initial running workflow log so automation status shows active
-        const log = await WorkflowLog.create({
-          brand: brand._id,
-          workflowType: 'sync_mentions',
-          status: 'running',
-          result: {
-            message: 'Initializing dynamic automated brand monitoring...',
-          },
-        });
-
-        // Run sequential sync
-        for (let i = 0; i < mockTemplates.length; i++) {
-          const template = mockTemplates[i];
-          try {
-            const analysis = await analyzeRegionalContent(template.content);
-            const threatInfo = await analyzeMentionThreats(template.content, analysis.sentiment);
-            const locationInfo = resolveLocationForMention(template.content, analysis.language, template.source);
-
-            const publishedAt = new Date();
-            publishedAt.setDate(publishedAt.getDate() - template.daysAgo);
-
-            const mention = await BrandMentionRepository.create({
-              brand: brand._id,
-              source: template.source,
-              content: template.content,
-              translatedContent: analysis.translatedContent || '',
-              author: template.author,
-              url: `https://example.com/mention/${Math.floor(Math.random() * 100000)}`,
-              publishedAt,
-              sentiment: analysis.sentiment,
-              sentimentScore: analysis.sentimentScore,
-              language: analysis.language,
-              confidence: analysis.confidence,
-              emotion: analysis.emotion,
-              summary: analysis.summary,
-              aiAnalysis: analysis.aiAnalysis,
-              location: locationInfo,
-              sourcePlatform: locationInfo.sourcePlatform,
-              priority: threatInfo.priority,
-              threatAnalysis: {
-                detectedThreats: threatInfo.detectedThreats,
-                explanation: threatInfo.explanation
-              }
-            });
-
-            // Dispatch webhook events to n8n triggers in background
-            if (process.env.N8N_WEBHOOK_URL) {
-              dispatchWebhook(process.env.N8N_WEBHOOK_URL, {
-                event: 'mention.created',
-                timestamp: new Date().toISOString(),
-                brandName: brand.name,
-                mention: {
-                  _id: mention._id,
-                  brand: mention.brand,
-                  author: mention.author,
-                  source: mention.source,
-                  content: mention.content,
-                }
-              }).catch(err => logger.error('n8n general webhook dispatch error:', err));
-
-              if (mention.sentiment === 'negative') {
-                dispatchWebhook(process.env.N8N_WEBHOOK_URL, {
-                  event: 'mention.alert.negative',
-                  timestamp: new Date().toISOString(),
-                  brandName: brand.name,
-                  data: {
-                    id: mention._id,
-                    author: mention.author,
-                    source: mention.source,
-                    content: mention.content,
-                    sentimentScore: mention.sentimentScore,
-                    emotionalTone: analysis.aiAnalysis.emotionalTone,
-                    suggestedAction: analysis.aiAnalysis.suggestedAction,
-                  },
-                }).catch(err => logger.error('n8n negative webhook dispatch error:', err));
-              }
-            }
-          } catch (err) {
-            logger.error(`Error generating automatic initial mention for ${brand.name}:`, err);
-          }
-
-          // Delay 1200ms to respect Free Tier RPM limits
-          if (i < mockTemplates.length - 1) {
-            await new Promise((resolve) => setTimeout(resolve, 1200));
-          }
-        }
-
-        // Update workflow log status to completed to reflect healthy state
-        log.status = 'completed';
-        log.result = {
-          message: 'Monitoring initialized automatically on brand registration.',
-          syncedMentions: mockTemplates.length,
-        };
-        await log.save();
-
-      } catch (err) {
-        logger.error(`Error in automatic initialization background pipeline for ${brand.name}:`, err);
-      }
-    }, 100);
+// @desc    Get server provider capability statuses (real config check only)
+// @route   GET /api/brands/providers/status
+// @access  Private
+export const getProvidersStatus = async (req, res, next) => {
+  try {
+    const { brandId } = req.query;
+    let brand = null;
+    if (brandId) {
+      brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
+    }
+    const providers = getProviderCapabilities({
+      brandWebsite: brand?.website || '',
+      placeId: brand?.placeId || '',
+    });
+    res.json({ success: true, data: providers });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Get all user brands (with pagination, sort, search)
+// @desc    Search real Google Places candidates for business identity confirmation
+// @route   GET /api/brands/places/search
+// @access  Private
+export const searchPlacesForBrandIdentity = async (req, res, next) => {
+  try {
+    const { query, location } = req.query;
+    if (!query || !String(query).trim()) {
+      return res.status(400).json({ success: false, message: 'Brand or business name query is required.' });
+    }
+    const result = await searchBusinessPlaces(String(query).trim(), String(location || '').trim());
+    res.json({
+      success: result.ok,
+      providerStatus: result.providerStatus,
+      message: result.message,
+      data: result.candidates,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Create a new brand (simple universal onboarding + automatic monitoring start)
+// @route   POST /api/brands
+// @access  Private
+export const createBrand = async (req, res, next) => {
+  const {
+    name,
+    keywords,
+    industry,
+    description,
+    website,
+    country,
+    state,
+    city,
+    region,
+    language,
+    placeId,
+    placeName,
+    formattedAddress,
+    placeUrl,
+    placeLocation,
+    businessScope,
+    isCompetitor,
+    primaryBrand,
+  } = req.body;
+
+  try {
+    if (website && website.trim() && !isSafeExternalUrl(website.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Website URL must be a valid public http:// or https:// address.',
+      });
+    }
+
+    const cleanKeywords = Array.isArray(keywords) && keywords.length > 0
+      ? keywords.map((k) => String(k || '').trim()).filter(Boolean)
+      : [name.trim()];
+
+    if (isCompetitor && primaryBrand) {
+      const parent = await BrandRepository.findOneForUser(req.user, { _id: primaryBrand });
+      if (!parent) {
+        return res.status(404).json({ success: false, message: 'Primary brand not found in workspace.' });
+      }
+    }
+
+    const brand = await BrandRepository.create({
+      name: name.trim(),
+      keywords: cleanKeywords,
+      industry: (industry || '').trim(),
+      description: (description || '').trim(),
+      website: (website || '').trim(),
+      organization: req.user.organization || null,
+      createdBy: req.user._id,
+      country: (country || '').trim(),
+      state: (state || '').trim(),
+      city: (city || '').trim(),
+      region: (region || '').trim(),
+      language: (language || 'English').trim(),
+      placeId: (placeId || '').trim(),
+      placeName: (placeName || '').trim(),
+      formattedAddress: (formattedAddress || '').trim(),
+      placeUrl: placeUrl && isSafeExternalUrl(placeUrl) ? placeUrl.trim() : '',
+      placeLocation: placeLocation || { lat: null, lng: null },
+      businessScope: businessScope || (placeId ? 'local_business' : 'unspecified'),
+      isCompetitor: Boolean(isCompetitor),
+      primaryBrand: isCompetitor && primaryBrand ? primaryBrand : null,
+      monitoringStatus: 'syncing',
+    });
+
+    await pushNotification({
+      userId: req.user._id,
+      organizationId: req.user.organization || null,
+      brandId: brand._id,
+      title: isCompetitor ? 'Competitor Brand Added' : 'Brand Created',
+      message: `${isCompetitor ? 'Competitor' : 'Brand'} "${brand.name}" added and initial monitoring started.`,
+      category: 'workspace',
+      priority: 'INFO',
+    });
+
+    try {
+      await sendBrandCreatedEmail(req.user.email, req.user.name, brand.name, region || city || 'Workspace');
+    } catch (emailErr) {
+      logger.error(`[BrandController] Brand created email failed for ${req.user.email}: ${emailErr.message}`);
+    }
+
+    res.status(201).json({ success: true, data: brand });
+
+    // Start real monitoring job cleanly in background
+    const triggeringUser = req.user;
+    setTimeout(() => {
+      runBrandMonitoringJob({
+        brand,
+        user: triggeringUser,
+        triggerType: 'onboarding',
+        dateRange: '7d',
+      }).catch((err) => {
+        logger.error(`[BrandController] Onboarding monitoring failed for ${brand.name}: ${err.message}`);
+      });
+    }, 50);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Trigger manual monitoring job for a brand
+// @route   POST /api/brands/:id/monitor
+// @access  Private
+export const triggerBrandMonitoring = async (req, res, next) => {
+  try {
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: req.params.id });
+    if (!brand) {
+      return res.status(404).json({ success: false, message: 'Brand not found' });
+    }
+
+    const { dateRange = '7d' } = req.body || {};
+    const { job, syncResult } = await runBrandMonitoringJob({
+      brand,
+      user: req.user,
+      triggerType: 'manual',
+      dateRange,
+    });
+
+    res.json({
+      success: true,
+      data: {
+        job,
+        syncSummary: syncResult,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get persistent monitoring jobs for a brand
+// @route   GET /api/brands/:id/jobs
+// @access  Private
+export const getBrandMonitoringJobs = async (req, res, next) => {
+  try {
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: req.params.id });
+    if (!brand) {
+      return res.status(404).json({ success: false, message: 'Brand not found' });
+    }
+
+    const jobs = await MonitoringJob.find({ brand: brand._id })
+      .sort({ createdAt: -1 })
+      .limit(12)
+      .lean();
+
+    res.json({ success: true, data: jobs });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get all user brands (with optional isCompetitor filter, pagination, sort, search)
 // @route   GET /api/brands
 // @access  Private
 export const getBrands = async (req, res, next) => {
-  const { page, limit, sort, search } = req.query;
+  const { page, limit, sort, search, includeCompetitors, isCompetitor } = req.query;
 
   try {
     const filters = buildTenantScope(req.user);
+
+    if (isCompetitor === 'true') {
+      filters.isCompetitor = true;
+    } else if (includeCompetitors !== 'true') {
+      filters.isCompetitor = { $ne: true };
+    }
 
     if (search) {
       filters.name = { $regex: search, $options: 'i' };
@@ -198,11 +328,9 @@ export const getBrands = async (req, res, next) => {
 export const getBrandById = async (req, res, next) => {
   try {
     const brand = await BrandRepository.findOneForUser(req.user, { _id: req.params.id });
-
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
-
     res.json({ success: true, data: brand });
   } catch (error) {
     next(error);
@@ -215,19 +343,17 @@ export const getBrandById = async (req, res, next) => {
 export const deleteBrand = async (req, res, next) => {
   try {
     const brand = await BrandRepository.findOneForUser(req.user, { _id: req.params.id });
-
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
-    // Soft delete associated mentions
-    const mentions = await BrandMentionRepository.find({ brand: brand._id });
-    for (const mention of mentions) {
-      await BrandMentionRepository.delete(mention._id);
-    }
-    
-    // Soft delete brand
-    await BrandRepository.delete(brand._id);
+    await Promise.all([
+      BrandMentionRepository.model.updateMany(
+        { brand: brand._id, isDeleted: { $ne: true } },
+        { $set: { isDeleted: true, deletedAt: new Date() } }
+      ),
+      BrandRepository.delete(brand._id),
+    ]);
 
     await pushNotification({
       userId: req.user._id,
@@ -236,10 +362,9 @@ export const deleteBrand = async (req, res, next) => {
       title: 'Brand Deleted',
       message: `Brand "${brand.name}" and associated mentions were successfully deleted.`,
       category: 'workspace',
-      priority: 'MEDIUM'
+      priority: 'MEDIUM',
     });
 
-    // Send brand deleted email notification safely
     try {
       await sendBrandDeletedEmail(req.user.email, req.user.name, brand.name);
     } catch (emailErr) {
@@ -258,19 +383,53 @@ export const deleteBrand = async (req, res, next) => {
 export const updateBrand = async (req, res, next) => {
   try {
     const brand = await BrandRepository.findOneForUser(req.user, { _id: req.params.id });
-
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
-    const { name, keywords, city, state, region, language } = req.body;
+    const {
+      name,
+      keywords,
+      industry,
+      website,
+      description,
+      country,
+      city,
+      state,
+      region,
+      language,
+      placeId,
+      placeName,
+      formattedAddress,
+      placeUrl,
+      placeLocation,
+      businessScope,
+    } = req.body;
+
+    if (website !== undefined && website.trim() && !isSafeExternalUrl(website.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Website URL must be a valid public http:// or https:// address.',
+      });
+    }
+
     const updateData = {};
-    if (name !== undefined) updateData.name = name;
+    if (name !== undefined) updateData.name = name.trim();
     if (keywords !== undefined) updateData.keywords = keywords;
+    if (industry !== undefined) updateData.industry = industry;
+    if (website !== undefined) updateData.website = website.trim();
+    if (description !== undefined) updateData.description = description;
+    if (country !== undefined) updateData.country = country;
     if (city !== undefined) updateData.city = city;
     if (state !== undefined) updateData.state = state;
     if (region !== undefined) updateData.region = region;
     if (language !== undefined) updateData.language = language;
+    if (placeId !== undefined) updateData.placeId = placeId;
+    if (placeName !== undefined) updateData.placeName = placeName;
+    if (formattedAddress !== undefined) updateData.formattedAddress = formattedAddress;
+    if (placeUrl !== undefined) updateData.placeUrl = placeUrl && isSafeExternalUrl(placeUrl) ? placeUrl : '';
+    if (placeLocation !== undefined) updateData.placeLocation = placeLocation;
+    if (businessScope !== undefined) updateData.businessScope = businessScope;
 
     const updatedBrand = await BrandRepository.update(brand._id, updateData);
 
@@ -281,10 +440,9 @@ export const updateBrand = async (req, res, next) => {
       title: 'Brand Updated',
       message: `Brand configuration for "${updatedBrand.name}" has been updated.`,
       category: 'workspace',
-      priority: 'INFO'
+      priority: 'INFO',
     });
 
-    // Send brand updated email notification safely
     try {
       await sendBrandUpdatedEmail(req.user.email, req.user.name, updatedBrand.name);
     } catch (emailErr) {

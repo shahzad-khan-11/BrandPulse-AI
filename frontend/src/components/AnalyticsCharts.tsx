@@ -13,7 +13,39 @@ import {
   CartesianGrid,
   Tooltip as ChartTooltip,
   ResponsiveContainer,
+  LabelList,
 } from 'recharts';
+import { COLORS, CHART_PALETTE } from '../lib/tokens';
+import { useTheme } from '../context/ThemeContext';
+
+const formatShortChartDate = (raw: unknown): string => {
+  const s = String(raw || '');
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
+const formatFullChartDate = (raw: unknown): string => {
+  const s = String(raw || '');
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s;
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+const useChartThemeStyles = () => {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
+  return {
+    axisColor: isDark ? '#94A3B8' : COLORS.textSecondary,
+    gridColor: isDark ? '#2A3449' : COLORS.border,
+    tooltipStyle: {
+      ...CHART_PALETTE.tooltip,
+      backgroundColor: isDark ? '#151C30' : '#FFFFFF',
+      borderColor: isDark ? '#2A3449' : '#E2E8F0',
+      color: isDark ? '#F8FAFC' : '#111827',
+    } as React.CSSProperties,
+  };
+};
 
 export interface TimelineData {
   date: string;
@@ -27,93 +59,111 @@ interface AnalyticsChartsProps {
   data: TimelineData[];
 }
 
-const TOOLTIP_STYLE: React.CSSProperties = {
-  backgroundColor: '#FFFFFF',
-  border: '1px solid #E8EAF2',
-  borderRadius: '12px',
-  fontSize: '12px',
-  boxShadow: '0 10px 24px -8px rgba(23, 26, 43, 0.12)',
-  color: '#171A2B',
+const TOOLTIP_STYLE: React.CSSProperties = CHART_PALETTE.tooltip;
+const AXIS_COLOR = COLORS.textSecondary;
+const GRID_COLOR = COLORS.border;
+
+const SOURCE_LABELS: Record<string, string> = {
+  google_reviews: 'Google Reviews',
+  local_news: 'Local News',
+  regional_news: 'Regional News',
+  regional_blogs: 'Blogs',
+  rss: 'RSS Feeds',
+  news: 'News',
+  twitter: 'X / Twitter',
+  x: 'X / Twitter',
+  reddit: 'Reddit',
+  youtube: 'YouTube',
+  web: 'Web',
+  custom: 'Direct',
 };
 
-const AXIS_COLOR = '#687087';
-const GRID_COLOR = '#E8EAF2';
+const formatSourceLabel = (raw: string): string => {
+  const key = raw.trim().toLowerCase().replace(/\s+/g, '_');
+  if (SOURCE_LABELS[key]) return SOURCE_LABELS[key];
+  return raw
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+};
 
 /**
- * Sentiment Trend AreaChart using the BrandPulse AI light analytics palette.
+ * Sentiment Trend AreaChart using the BrandPulse AI Phase 01 palette.
  */
 export const SentimentAreaChart: React.FC<AnalyticsChartsProps> = ({ data }) => {
   const shouldReduceMotion = useReducedMotion();
+  const { axisColor, gridColor, tooltipStyle } = useChartThemeStyles();
 
   return (
-    <div className="h-72 w-full pt-2">
+    <div className="h-72 w-full pt-1">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
+        <AreaChart data={data} margin={{ top: 10, right: 14, left: -14, bottom: 4 }}>
           <defs>
-            <linearGradient id="colorPositiveLight" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#16A36A" stopOpacity={0.2} />
-              <stop offset="95%" stopColor="#16A36A" stopOpacity={0} />
+            <linearGradient id="colorPositivePhase3" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={COLORS.positive} stopOpacity={0.22} />
+              <stop offset="95%" stopColor={COLORS.positive} stopOpacity={0} />
             </linearGradient>
-            <linearGradient id="colorNegativeLight" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#EF476F" stopOpacity={0.18} />
-              <stop offset="95%" stopColor="#EF476F" stopOpacity={0} />
+            <linearGradient id="colorNegativePhase3" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={COLORS.negative} stopOpacity={0.18} />
+              <stop offset="95%" stopColor={COLORS.negative} stopOpacity={0} />
             </linearGradient>
-            <linearGradient id="colorNeutralLight" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#F4A62A" stopOpacity={0.18} />
-              <stop offset="95%" stopColor="#F4A62A" stopOpacity={0} />
+            <linearGradient id="colorNeutralPhase3" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={COLORS.neutral} stopOpacity={0.18} />
+              <stop offset="95%" stopColor={COLORS.neutral} stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={GRID_COLOR} />
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridColor} />
           <XAxis
             dataKey="date"
-            stroke={AXIS_COLOR}
+            stroke={axisColor}
             fontSize={11}
             tickLine={false}
             axisLine={false}
-            dy={8}
+            minTickGap={22}
+            tickFormatter={formatShortChartDate}
+            dy={6}
           />
           <YAxis
-            stroke={AXIS_COLOR}
+            stroke={axisColor}
             fontSize={11}
             tickLine={false}
             axisLine={false}
-            dx={-6}
+            dx={-4}
             allowDecimals={false}
           />
-          <ChartTooltip contentStyle={TOOLTIP_STYLE} />
+          <ChartTooltip contentStyle={tooltipStyle} labelFormatter={formatFullChartDate} />
           <Area
             type="monotone"
             dataKey="positive"
-            stroke="#16A36A"
+            stroke={COLORS.positive}
             strokeWidth={2.25}
             dot={false}
             activeDot={{ r: 4, strokeWidth: 0 }}
             fillOpacity={1}
-            fill="url(#colorPositiveLight)"
+            fill="url(#colorPositivePhase3)"
             name="Positive"
             isAnimationActive={!shouldReduceMotion}
           />
           <Area
             type="monotone"
             dataKey="neutral"
-            stroke="#F4A62A"
+            stroke={COLORS.neutral}
             strokeWidth={2}
             dot={false}
             activeDot={{ r: 4, strokeWidth: 0 }}
             fillOpacity={1}
-            fill="url(#colorNeutralLight)"
+            fill="url(#colorNeutralPhase3)"
             name="Neutral"
             isAnimationActive={!shouldReduceMotion}
           />
           <Area
             type="monotone"
             dataKey="negative"
-            stroke="#EF476F"
+            stroke={COLORS.negative}
             strokeWidth={2}
             dot={false}
             activeDot={{ r: 4, strokeWidth: 0 }}
             fillOpacity={1}
-            fill="url(#colorNegativeLight)"
+            fill="url(#colorNegativePhase3)"
             name="Negative"
             isAnimationActive={!shouldReduceMotion}
           />
@@ -141,9 +191,9 @@ export const SentimentDistributionChart: React.FC<SentimentDistributionProps> = 
   const total = positive + neutral + negative;
 
   const slices = [
-    { name: 'Positive', value: positive, color: '#16A36A' },
-    { name: 'Neutral', value: neutral, color: '#F4A62A' },
-    { name: 'Negative', value: negative, color: '#EF476F' },
+    { name: 'Positive', value: positive, color: COLORS.positive, textColor: COLORS.positiveText },
+    { name: 'Neutral', value: neutral, color: COLORS.neutral, textColor: COLORS.neutralText },
+    { name: 'Negative', value: negative, color: COLORS.negative, textColor: COLORS.negativeText },
   ];
 
   const positiveShare = total > 0 ? Math.round((positive / total) * 100) : 0;
@@ -173,10 +223,10 @@ export const SentimentDistributionChart: React.FC<SentimentDistributionProps> = 
           </PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-2xl font-extrabold text-[#171A2B] tabular-nums">
+          <span className="text-2xl font-extrabold text-[#111827] font-display tabular-nums">
             {positiveShare}%
           </span>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#16A36A]">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E]">
             Positive
           </span>
         </div>
@@ -186,10 +236,10 @@ export const SentimentDistributionChart: React.FC<SentimentDistributionProps> = 
         {slices.map((s) => (
           <div
             key={s.name}
-            className="rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] py-2 px-2"
+            className="rounded-xl bg-[#F7F8FC] border border-[#E2E8F0] py-2 px-2"
           >
-            <span className="text-[10px] font-bold uppercase text-[#687087] block">{s.name}</span>
-            <span className="font-extrabold text-sm tabular-nums" style={{ color: s.color }}>
+            <span className="text-[10px] font-bold uppercase text-[#64748B] block">{s.name}</span>
+            <span className="font-extrabold text-sm tabular-nums" style={{ color: s.textColor }}>
               {s.value}
             </span>
           </div>
@@ -204,38 +254,41 @@ export const SentimentDistributionChart: React.FC<SentimentDistributionProps> = 
  */
 export const PositiveNegativeBarChart: React.FC<AnalyticsChartsProps> = ({ data }) => {
   const shouldReduceMotion = useReducedMotion();
+  const { axisColor, gridColor, tooltipStyle } = useChartThemeStyles();
 
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={GRID_COLOR} />
+        <BarChart data={data} margin={{ top: 10, right: 12, left: -14, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridColor} />
           <XAxis
             dataKey="date"
-            stroke={AXIS_COLOR}
+            stroke={axisColor}
             fontSize={11}
             tickLine={false}
             axisLine={false}
+            minTickGap={20}
+            tickFormatter={formatShortChartDate}
           />
           <YAxis
-            stroke={AXIS_COLOR}
+            stroke={axisColor}
             fontSize={11}
             tickLine={false}
             axisLine={false}
             allowDecimals={false}
           />
-          <ChartTooltip contentStyle={TOOLTIP_STYLE} />
+          <ChartTooltip contentStyle={tooltipStyle} labelFormatter={formatFullChartDate} />
           <Bar
             dataKey="positive"
             name="Positive"
-            fill="#16A36A"
+            fill={COLORS.positive}
             radius={[5, 5, 0, 0]}
             isAnimationActive={!shouldReduceMotion}
           />
           <Bar
             dataKey="negative"
             name="Negative"
-            fill="#EF476F"
+            fill={COLORS.negative}
             radius={[5, 5, 0, 0]}
             isAnimationActive={!shouldReduceMotion}
           />
@@ -246,35 +299,38 @@ export const PositiveNegativeBarChart: React.FC<AnalyticsChartsProps> = ({ data 
 };
 
 /**
- * Daily Mention Volume bar chart in primary purple.
+ * Daily Mention Volume bar chart in primary indigo.
  */
 export const MentionVolumeBarChart: React.FC<AnalyticsChartsProps> = ({ data }) => {
   const shouldReduceMotion = useReducedMotion();
+  const { axisColor, gridColor, tooltipStyle } = useChartThemeStyles();
 
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={GRID_COLOR} />
+        <BarChart data={data} margin={{ top: 10, right: 12, left: -14, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridColor} />
           <XAxis
             dataKey="date"
-            stroke={AXIS_COLOR}
+            stroke={axisColor}
             fontSize={11}
             tickLine={false}
             axisLine={false}
+            minTickGap={20}
+            tickFormatter={formatShortChartDate}
           />
           <YAxis
-            stroke={AXIS_COLOR}
+            stroke={axisColor}
             fontSize={11}
             tickLine={false}
             axisLine={false}
             allowDecimals={false}
           />
-          <ChartTooltip contentStyle={TOOLTIP_STYLE} />
+          <ChartTooltip contentStyle={tooltipStyle} labelFormatter={formatFullChartDate} />
           <Bar
             dataKey="total"
             name="Total Mentions"
-            fill="#6D4AFF"
+            fill={COLORS.primaryIndigo}
             radius={[6, 6, 0, 0]}
             isAnimationActive={!shouldReduceMotion}
           />
@@ -290,38 +346,59 @@ export interface PlatformVolumePoint {
 }
 
 /**
- * Source platform breakdown bar chart driven by live metrics.sourceBreakdown.
+ * Source distribution bar chart with readable labels and zero clipping.
  */
 export const PlatformPerformanceChart: React.FC<{ data: PlatformVolumePoint[] }> = ({ data }) => {
   const shouldReduceMotion = useReducedMotion();
+  const formattedData = data.map((d) => ({
+    ...d,
+    displayPlatform: formatSourceLabel(d.platform),
+  }));
 
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={GRID_COLOR} />
+        <BarChart
+          data={formattedData}
+          layout="vertical"
+          margin={{ top: 6, right: 36, left: 6, bottom: 4 }}
+          barCategoryGap="24%"
+        >
+          <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={GRID_COLOR} />
           <XAxis
-            dataKey="platform"
-            stroke={AXIS_COLOR}
-            fontSize={10}
-            tickLine={false}
-            axisLine={false}
-          />
-          <YAxis
+            type="number"
             stroke={AXIS_COLOR}
             fontSize={11}
             tickLine={false}
             axisLine={false}
             allowDecimals={false}
           />
+          <YAxis
+            type="category"
+            dataKey="displayPlatform"
+            stroke={AXIS_COLOR}
+            tickLine={false}
+            axisLine={false}
+            width={116}
+            interval={0}
+            tick={<TruncatedCategoryTick maxChars={15} />}
+          />
           <ChartTooltip contentStyle={TOOLTIP_STYLE} />
           <Bar
             dataKey="count"
             name="Mentions"
-            fill="#4785F5"
-            radius={[6, 6, 0, 0]}
+            fill={COLORS.primaryIndigo}
+            radius={[0, 6, 6, 0]}
+            barSize={18}
+            background={{ fill: '#F1F5F9', radius: 6 }}
             isAnimationActive={!shouldReduceMotion}
-          />
+          >
+            <LabelList
+              dataKey="count"
+              position="right"
+              style={{ fill: COLORS.textPrimary, fontSize: 11, fontWeight: 600 }}
+            />
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -334,48 +411,170 @@ export interface BrandComparisonPoint {
   mentions: number;
 }
 
+interface CategoryTickProps {
+  x?: number;
+  y?: number;
+  payload?: { value?: string | number };
+  maxChars?: number;
+}
+
+const truncateAxisLabel = (value: string, maxChars: number): string => {
+  const clean = value.trim();
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+};
+
+const TruncatedCategoryTick: React.FC<CategoryTickProps> = ({
+  x = 0,
+  y = 0,
+  payload,
+  maxChars = 18,
+}) => {
+  const raw = String(payload?.value ?? '').trim();
+  const display = truncateAxisLabel(raw, maxChars);
+
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text
+        x={-8}
+        y={0}
+        textAnchor="end"
+        dominantBaseline="central"
+        fill="#475569"
+        fontSize={11.5}
+        fontWeight={500}
+      >
+        <title>{raw}</title>
+        {display}
+      </text>
+    </g>
+  );
+};
+
+interface CustomTooltipPayloadItem<T> {
+  payload?: T;
+}
+
+const BrandComparisonTooltip: React.FC<{
+  active?: boolean;
+  payload?: Array<CustomTooltipPayloadItem<BrandComparisonPoint>>;
+}> = ({ active, payload }) => {
+  if (!active || !payload?.length || !payload[0]?.payload) return null;
+  const item = payload[0].payload;
+  const score = Math.max(0, Math.min(100, Math.round(Number(item.healthScore) || 0)));
+  const mentions = Number(item.mentions) || 0;
+
+  return (
+    <div className="rounded-xl border border-[#E2E8F0] bg-[#FFFFFF]/95 backdrop-blur-sm px-3.5 py-2.5 shadow-lg text-xs">
+      <p className="font-semibold text-[#111827] mb-1.5 max-w-[220px] break-words">
+        {item.name}
+      </p>
+      <div className="flex items-center justify-between gap-4 text-[#475569]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-[#635BFF]" />
+          Health Score
+        </span>
+        <span className="font-semibold text-[#111827] tabular-nums">{score}%</span>
+      </div>
+      <div className="flex items-center justify-between gap-4 text-[#64748B] mt-1">
+        <span>Analyzed Mentions</span>
+        <span className="font-medium text-[#334155] tabular-nums">
+          {mentions.toLocaleString()}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+const TopTopicsTooltip: React.FC<{
+  active?: boolean;
+  payload?: Array<CustomTooltipPayloadItem<TopicVolumePoint>>;
+}> = ({ active, payload }) => {
+  if (!active || !payload?.length || !payload[0]?.payload) return null;
+  const item = payload[0].payload;
+  const mentions = Number(item.mentions) || 0;
+
+  return (
+    <div className="rounded-xl border border-[#E2E8F0] bg-[#FFFFFF]/95 backdrop-blur-sm px-3.5 py-2.5 shadow-lg text-xs">
+      <p className="font-semibold text-[#111827] mb-1.5 max-w-[240px] break-words">
+        {item.topic}
+      </p>
+      <div className="flex items-center justify-between gap-4 text-[#475569]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-[#0D9488]" />
+          Mention Count
+        </span>
+        <span className="font-semibold text-[#111827] tabular-nums">
+          {mentions.toLocaleString()}
+        </span>
+      </div>
+    </div>
+  );
+};
+
 /**
- * Multi-brand health / volume comparison chart.
+ * Multi-brand health comparison chart (filters out brands without mention data).
  */
 export const BrandComparisonChart: React.FC<{ data: BrandComparisonPoint[] }> = ({ data }) => {
   const shouldReduceMotion = useReducedMotion();
+  const normalizedData = data
+    .filter((item) => (Number(item.mentions) || 0) > 0)
+    .map((item) => ({
+      ...item,
+      healthScore: Math.max(0, Math.min(100, Math.round(Number(item.healthScore) || 0))),
+    }));
+  const chartHeight = Math.max(190, normalizedData.length * 46 + 44);
 
   return (
-    <div className="h-64 w-full">
+    <div className="w-full overflow-hidden" style={{ height: chartHeight }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
-          data={data}
+          data={normalizedData}
           layout="vertical"
-          margin={{ top: 6, right: 20, left: 12, bottom: 0 }}
+          margin={{ top: 8, right: 48, left: 4, bottom: 8 }}
+          barCategoryGap="26%"
         >
           <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={GRID_COLOR} />
           <XAxis
             type="number"
             domain={[0, 100]}
+            ticks={[0, 25, 50, 75, 100]}
             stroke={AXIS_COLOR}
             fontSize={11}
             tickLine={false}
             axisLine={false}
-            unit="%"
+            tickFormatter={(val) => `${val}%`}
           />
           <YAxis
             type="category"
             dataKey="name"
             stroke={AXIS_COLOR}
-            fontSize={11}
             tickLine={false}
             axisLine={false}
-            width={100}
+            width={132}
+            interval={0}
+            tick={<TruncatedCategoryTick maxChars={17} />}
           />
-          <ChartTooltip contentStyle={TOOLTIP_STYLE} />
+          <ChartTooltip
+            cursor={{ fill: 'rgba(99, 91, 255, 0.05)' }}
+            content={<BrandComparisonTooltip />}
+          />
           <Bar
             dataKey="healthScore"
             name="Health Score (%)"
-            fill="#8B5CF6"
-            radius={[0, 6, 6, 0]}
-            barSize={22}
+            fill={COLORS.primaryIndigo}
+            radius={[0, 8, 8, 0]}
+            barSize={20}
+            background={{ fill: COLORS.lavender, radius: 8 }}
             isAnimationActive={!shouldReduceMotion}
-          />
+          >
+            <LabelList
+              dataKey="healthScore"
+              position="right"
+              formatter={(value) => `${Number(value) || 0}%`}
+              style={{ fill: COLORS.textPrimary, fontSize: 12, fontWeight: 600 }}
+            />
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -388,18 +587,20 @@ export interface TopicVolumePoint {
 }
 
 /**
- * Top topics / emerging keywords horizontal bar visualization.
+ * Top topics horizontal bar visualization with concise labels.
  */
 export const TopTopicsChart: React.FC<{ data: TopicVolumePoint[] }> = ({ data }) => {
   const shouldReduceMotion = useReducedMotion();
+  const chartHeight = Math.max(200, data.length * 44 + 44);
 
   return (
-    <div className="h-64 w-full">
+    <div className="w-full overflow-hidden" style={{ height: chartHeight }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={data}
           layout="vertical"
-          margin={{ top: 6, right: 20, left: 12, bottom: 0 }}
+          margin={{ top: 8, right: 42, left: 4, bottom: 8 }}
+          barCategoryGap="24%"
         >
           <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={GRID_COLOR} />
           <XAxis
@@ -409,25 +610,37 @@ export const TopTopicsChart: React.FC<{ data: TopicVolumePoint[] }> = ({ data })
             tickLine={false}
             axisLine={false}
             allowDecimals={false}
+            domain={[0, 'dataMax']}
           />
           <YAxis
             type="category"
             dataKey="topic"
             stroke={AXIS_COLOR}
-            fontSize={11}
             tickLine={false}
             axisLine={false}
-            width={120}
+            width={142}
+            interval={0}
+            tick={<TruncatedCategoryTick maxChars={19} />}
           />
-          <ChartTooltip contentStyle={TOOLTIP_STYLE} />
+          <ChartTooltip
+            cursor={{ fill: 'rgba(13, 148, 136, 0.05)' }}
+            content={<TopTopicsTooltip />}
+          />
           <Bar
             dataKey="mentions"
-            name="Topic Signals"
-            fill="#14B8A6"
-            radius={[0, 6, 6, 0]}
-            barSize={20}
+            name="Mentions"
+            fill={COLORS.positive}
+            radius={[0, 8, 8, 0]}
+            barSize={18}
+            background={{ fill: '#CCFBF1', radius: 8 }}
             isAnimationActive={!shouldReduceMotion}
-          />
+          >
+            <LabelList
+              dataKey="mentions"
+              position="right"
+              style={{ fill: COLORS.textPrimary, fontSize: 12, fontWeight: 600 }}
+            />
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
     </div>

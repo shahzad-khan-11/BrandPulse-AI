@@ -67,5 +67,7 @@ const aiInsightSchema = new mongoose.Schema(
   }
 );
 
+aiInsightSchema.index({ brand: 1, createdAt: -1 });
+
 const AIInsight = mongoose.model('AIInsight', aiInsightSchema);
 export default AIInsight;

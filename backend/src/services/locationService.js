@@ -82,61 +82,42 @@ export const CITY_REGISTRY = [
   { city: 'Bilaspur', state: 'Chhattisgarh', region: 'Central India', tier: 4, country: 'India', latitude: 22.0797, longitude: 82.1391, keywords: ['bilaspur chhattisgarh', 'बिलासपुर'] },
 ];
 
-// Language-to-city default fallback mapping
-const LANGUAGE_FALLBACKS = {
-  'Bengali': { city: 'Kolkata', state: 'West Bengal', region: 'East India', tier: 1, country: 'India', latitude: 22.5726, longitude: 88.3639 },
-  'Bhojpuri': { city: 'Gorakhpur', state: 'Uttar Pradesh', region: 'North India', tier: 3, country: 'India', latitude: 26.7606, longitude: 83.3731 },
-  'Maithili': { city: 'Darbhanga', state: 'Bihar', region: 'East India', tier: 3, country: 'India', latitude: 26.1542, longitude: 85.8918 },
-  'Hindi': { city: 'Varanasi', state: 'Uttar Pradesh', region: 'North India', tier: 2, country: 'India', latitude: 25.3176, longitude: 82.9739 },
-  'Tamil': { city: 'Chennai', state: 'Tamil Nadu', region: 'South India', tier: 1, country: 'India', latitude: 13.0827, longitude: 80.2707 },
-  'Telugu': { city: 'Hyderabad', state: 'Telangana', region: 'South India', tier: 1, country: 'India', latitude: 17.3850, longitude: 78.4867 },
-  'Kannada': { city: 'Bengaluru', state: 'Karnataka', region: 'South India', tier: 1, country: 'India', latitude: 12.9716, longitude: 77.5946 },
-  'Malayalam': { city: 'Kochi', state: 'Kerala', region: 'South India', tier: 2, country: 'India', latitude: 9.9312, longitude: 76.2673 },
-  'Gujarati': { city: 'Ahmedabad', state: 'Gujarat', region: 'West India', tier: 1, country: 'India', latitude: 23.0225, longitude: 72.5714 },
-  'Marathi': { city: 'Pune', state: 'Maharashtra', region: 'West India', tier: 1, country: 'India', latitude: 18.5204, longitude: 73.8567 },
-  'Punjabi': { city: 'Amritsar', state: 'Punjab', region: 'North India', tier: 2, country: 'India', latitude: 31.6340, longitude: 74.8723 },
-  'Odia': { city: 'Bhubaneswar', state: 'Odisha', region: 'East India', tier: 2, country: 'India', latitude: 20.2961, longitude: 85.8245 },
-  'Assamese': { city: 'Guwahati', state: 'Assam', region: 'Northeast India', tier: 2, country: 'India', latitude: 26.1445, longitude: 91.7362 },
-  'English': { city: 'Bengaluru', state: 'Karnataka', region: 'South India', tier: 1, country: 'India', latitude: 12.9716, longitude: 77.5946 },
-};
-
 /**
- * Resolves location metadata for a mention based on content keywords, detected language,
- * or manual user payload.
+ * Resolves location metadata ONLY from explicit manual input or explicit city/region keywords in content.
+ * Never guesses user locations from language alone.
  *
  * @param {string} content Mention text content
- * @param {string} language Detected language (e.g. English, Hindi, Bengali)
- * @param {string} source Source platform (e.g. twitter, reddit, custom)
- * @param {object} [manualLocation] Manually supplied location from request body
- * @returns {object} Full resolved location schema
+ * @param {string} language Detected language
+ * @param {string} source Source platform
+ * @param {object} [manualLocation] Explicitly provided location metadata
+ * @returns {object} Location schema or Unknown placeholders
  */
 export const resolveLocationForMention = (content, language, source, manualLocation) => {
   logger.info(`Resolving hyperlocal location for mention (source: ${source}, language: ${language})...`);
 
-  // 1. If manual location details are provided in request body, validate and use them
+  // 1. If explicit manual or provider-supplied location details are provided, validate and use them
   if (manualLocation && (manualLocation.city || manualLocation.latitude)) {
-    // Try to enrich manual location with tier/region from registry
     const matched = CITY_REGISTRY.find(
-      loc => loc.city.toLowerCase() === (manualLocation.city || '').toLowerCase()
+      (loc) => loc.city.toLowerCase() === (manualLocation.city || '').toLowerCase()
     );
     return {
       city: manualLocation.city || 'Unknown',
-      state: manualLocation.state || (matched?.state || 'Unknown'),
-      region: manualLocation.region || (matched?.region || 'Unknown'),
+      state: manualLocation.state || matched?.state || 'Unknown',
+      region: manualLocation.region || matched?.region || 'Unknown',
       tier: matched?.tier || null,
-      country: manualLocation.country || 'India',
-      latitude: Number(manualLocation.latitude) || 0.0,
-      longitude: Number(manualLocation.longitude) || 0.0,
+      country: manualLocation.country || matched?.country || 'Unknown',
+      latitude: Number(manualLocation.latitude) || matched?.latitude || 0.0,
+      longitude: Number(manualLocation.longitude) || matched?.longitude || 0.0,
       sourcePlatform: source || 'custom',
     };
   }
 
   const lowercaseContent = (content || '').toLowerCase();
 
-  // 2. Scan content for city/location keywords
+  // 2. Scan content only for explicit city/location keywords (never guess from language)
   for (const loc of CITY_REGISTRY) {
-    if (loc.keywords.some(keyword => lowercaseContent.includes(keyword))) {
-      logger.info(`Hyperlocal match found in content: ${loc.city} (Tier ${loc.tier}, ${loc.region})`);
+    if (loc.keywords.some((keyword) => lowercaseContent.includes(keyword))) {
+      logger.info(`Explicit location match found in content: ${loc.city} (Tier ${loc.tier}, ${loc.region})`);
       return {
         city: loc.city,
         state: loc.state,
@@ -150,18 +131,15 @@ export const resolveLocationForMention = (content, language, source, manualLocat
     }
   }
 
-  // 3. Fallback to language-based regional locations
-  const fallback = LANGUAGE_FALLBACKS[language] || LANGUAGE_FALLBACKS['English'];
-  logger.info(`Hyperlocal fallback applied based on language (${language}): ${fallback.city}`);
-
+  // 3. When no explicit geographic signal exists, report Unknown honestly
   return {
-    city: fallback.city,
-    state: fallback.state,
-    region: fallback.region,
-    tier: fallback.tier,
-    country: fallback.country,
-    latitude: fallback.latitude,
-    longitude: fallback.longitude,
+    city: 'Unknown',
+    state: 'Unknown',
+    region: 'Unknown',
+    tier: null,
+    country: 'Unknown',
+    latitude: 0.0,
+    longitude: 0.0,
     sourcePlatform: source || 'web',
   };
 };

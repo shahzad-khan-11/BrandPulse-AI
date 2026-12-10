@@ -11,6 +11,7 @@ import {
 import { calculateBrandInsights } from '../services/insightService.js';
 import { pushNotification } from '../services/notificationService.js';
 import { buildTenantScope } from '../utils/tenantScope.js';
+import { buildRealMentionFilter } from '../utils/mentionQueryFilter.js';
 import logger from '../config/logger.js';
 
 /**
@@ -57,9 +58,9 @@ export const generateExecutiveReport = async (req, res, next) => {
       return res.status(200).json({ success: true, data: cachedReport });
     }
 
-    // 2. Fetch mentions based on filters
+    // 2. Fetch exclusively real mentions based on filters
     const filterParams = { startDate, endDate, language, sentiment, priority, source, country, state, city };
-    const query = buildReportFilters(brandId, filterParams);
+    const query = buildRealMentionFilter(buildReportFilters(brandId, filterParams));
     const mentions = await BrandMention.find(query);
 
     if (!mentions || mentions.length === 0) {
@@ -87,9 +88,9 @@ export const generateExecutiveReport = async (req, res, next) => {
       createdBy: req.user._id
     });
 
-    // Recalculate and update AI Insights using all current brand mentions
+    // Recalculate and update AI Insights using exclusively real brand mentions
     try {
-      const allMentions = await BrandMention.find({ brand: brandId, isDeleted: false });
+      const allMentions = await BrandMention.find(buildRealMentionFilter({ brand: brandId }));
       await calculateBrandInsights(brandId, allMentions, true);
       logger.info(`[Generate Report] Generated fresh AI insights for brand ${brand.name}`);
     } catch (insightsErr) {

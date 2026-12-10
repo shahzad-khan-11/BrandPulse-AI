@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+﻿import React, { createContext, useContext, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Activity, AlertCircle, CheckCircle2, Eye, EyeOff, Sparkles } from 'lucide-react';
 import {
@@ -7,6 +7,7 @@ import {
   authHeaderItemVariants,
   authHeaderStaggerVariants,
 } from '../../lib/motion';
+import { ThemeToggle } from '../../context/ThemeContext';
 
 const AuthLayoutContext = createContext(false);
 
@@ -18,7 +19,10 @@ export const AuthBackdrop: React.FC<{ children: React.ReactNode }> = ({ children
   const shouldReduceMotion = useReducedMotion();
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#FFFFFF] via-[#F6F4FF] to-[#EEF1FF] text-[#171A2B] flex items-center justify-center px-4 py-6 sm:p-6 relative overflow-hidden font-sans selection:bg-[#F1EDFF] selection:text-[#6D4AFF]">
+    <div className="min-h-screen bg-gradient-to-br from-[#FFFFFF] via-[#F7F8FC] to-[#F7F8FC] dark:from-[#090D19] dark:via-[#0D1324] dark:to-[#090D19] text-[#111827] dark:text-[#F8FAFC] flex items-center justify-center px-4 py-6 sm:p-6 relative overflow-hidden font-sans selection:bg-[#EDE9FE] selection:text-[#635BFF] dark:selection:bg-[#818CF8]/30 dark:selection:text-[#F8FAFC]">
+      <div className="fixed top-4 right-4 z-30">
+        <ThemeToggle compact />
+      </div>
       {/* Subtle Decorative Lavender Ambient Washes & Geometric Shapes */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
         {/* Soft radial gradient washes (lightweight, crisp, no heavy blur) */}
@@ -53,7 +57,7 @@ export const AuthBackdrop: React.FC<{ children: React.ReactNode }> = ({ children
         <div
           className="absolute inset-0 opacity-60"
           style={{
-            backgroundImage: 'radial-gradient(rgba(109, 74, 255, 0.09) 1px, transparent 1px)',
+            backgroundImage: 'radial-gradient(rgba(99, 91, 255, 0.09) 1px, transparent 1px)',
             backgroundSize: '26px 26px',
             maskImage: 'radial-gradient(ellipse 75% 70% at 50% 50%, #000 35%, transparent 100%)',
             WebkitMaskImage:
@@ -65,22 +69,22 @@ export const AuthBackdrop: React.FC<{ children: React.ReactNode }> = ({ children
         <motion.div
           animate={shouldReduceMotion ? undefined : { y: [0, -8, 0], rotate: [12, 15, 12] }}
           transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
-          className="hidden md:block absolute top-[15%] left-[11%] h-20 w-20 rounded-2xl border border-[#6D4AFF]/15 bg-white/55 shadow-[0_8px_24px_-12px_rgba(109,74,255,0.2)]"
+          className="hidden md:block absolute top-[15%] left-[11%] h-20 w-20 rounded-2xl border border-[#635BFF]/15 bg-white/55 shadow-[0_8px_24px_-12px_rgba(99,91,255,0.2)]"
         />
         <motion.div
           animate={shouldReduceMotion ? undefined : { y: [0, 10, 0] }}
           transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
-          className="hidden md:block absolute bottom-[17%] right-[11%] h-16 w-16 rounded-full border border-[#8B5CF6]/20 bg-[#F1EDFF]/65"
+          className="hidden md:block absolute bottom-[17%] right-[11%] h-16 w-16 rounded-full border border-[#8B5CF6]/20 bg-[#EDE9FE]/65"
         />
         <motion.div
           animate={shouldReduceMotion ? undefined : { y: [0, -7, 0], rotate: [-8, -4, -8] }}
           transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-          className="hidden lg:block absolute top-[22%] right-[15%] h-11 w-11 rounded-xl border border-[#4785F5]/20 bg-white/65"
+          className="hidden lg:block absolute top-[22%] right-[15%] h-11 w-11 rounded-xl border border-[#2563EB]/20 bg-white/65"
         />
         <motion.div
           animate={shouldReduceMotion ? undefined : { y: [0, 6, 0] }}
           transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-          className="hidden lg:block absolute bottom-[24%] left-[15%] h-6 w-6 rounded-full border border-[#6D4AFF]/20 bg-[#E9E2FF]/70"
+          className="hidden lg:block absolute bottom-[24%] left-[15%] h-6 w-6 rounded-full border border-[#635BFF]/20 bg-[#E9E2FF]/70"
         />
       </div>
 
@@ -147,12 +151,12 @@ export const AuthShell: React.FC<AuthShellProps> = ({
       initial={shouldReduceMotion ? false : 'initial'}
       animate="animate"
       exit={shouldReduceMotion ? undefined : 'exit'}
-      className="w-full max-w-md bg-[#FFFFFF] border border-[#E8EAF2] rounded-3xl p-6 sm:p-8 shadow-[0_24px_60px_-20px_rgba(109,74,255,0.16),0_8px_24px_-12px_rgba(23,26,43,0.07)] relative z-10 overflow-hidden"
+      className="w-full max-w-md bg-[#FFFFFF] dark:bg-[#101626] border border-[#E2E8F0] dark:border-[#293044] rounded-3xl p-6 sm:p-8 shadow-[0_20px_50px_-20px_rgba(99,91,255,0.16),0_8px_24px_-12px_rgba(23,26,43,0.07)] dark:shadow-[0_24px_60px_-18px_rgba(0,0,0,0.65)] relative z-10 overflow-hidden"
     >
       {/* Top purple gradient accent strip + subtle loading sweep */}
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#6D4AFF] via-[#8B5CF6] to-[#4785F5] overflow-hidden"
+        className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#635BFF] via-[#8B5CF6] to-[#2563EB] overflow-hidden"
       >
         {isLoading && !shouldReduceMotion && (
           <motion.div
@@ -173,13 +177,13 @@ export const AuthShell: React.FC<AuthShellProps> = ({
       >
         <motion.div
           variants={authHeaderItemVariants}
-          className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#6D4AFF] to-[#8B5CF6] flex items-center justify-center mx-auto shadow-[0_10px_22px_-6px_rgba(109,74,255,0.42)] ring-4 ring-[#F1EDFF]"
+          className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#635BFF] to-[#8B5CF6] flex items-center justify-center mx-auto shadow-[0_10px_22px_-6px_rgba(99,91,255,0.42)] ring-4 ring-[#EDE9FE]"
         >
           <Activity className="h-6 w-6 text-white" />
         </motion.div>
 
         <motion.div variants={authHeaderItemVariants} className="mt-3.5 flex justify-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F1FF] border border-[#E4DCFF] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#6D4AFF]">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EDE9FE] dark:bg-[#818CF8]/15 border border-[#DDD6FE] dark:border-[#818CF8]/30 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#635BFF] dark:text-[#A5B4FC]">
             <Sparkles className="h-3 w-3 shrink-0" />
             <span>{badgeText}</span>
           </span>
@@ -193,7 +197,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={shouldReduceMotion ? undefined : { opacity: 0, y: -6 }}
               transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="text-2xl font-extrabold tracking-tight mt-3 text-[#171A2B] font-display"
+              className="text-2xl font-extrabold tracking-tight mt-3 text-[#111827] dark:text-[#F8FAFC] font-display"
             >
               {title}
             </motion.h1>
@@ -209,7 +213,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-                className="text-xs text-[#687087] mt-1.5 leading-relaxed"
+                className="text-xs text-[#64748B] dark:text-[#AAB4C8] mt-1.5 leading-relaxed"
               >
                 {subtitle}
               </motion.p>
@@ -223,7 +227,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({
         <div
           role="tablist"
           aria-label="Authentication mode"
-          className="grid grid-cols-2 gap-1 p-1 mb-5 rounded-xl bg-[#F5F3FF] border border-[#E9E3FF]"
+          className="grid grid-cols-2 gap-1 p-1 mb-5 rounded-xl bg-[#F7F8FC] dark:bg-[#151C2E] border border-[#E2E8F0] dark:border-[#293044]"
         >
           {(['login', 'register'] as const).map((mode) => {
             const isActive = activeMode === mode;
@@ -237,10 +241,10 @@ export const AuthShell: React.FC<AuthShellProps> = ({
                 onClick={() => {
                   if (!isActive) onModeSwitch(mode);
                 }}
-                className={`h-8.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer ${
+                className={`h-9 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
                   isActive
-                    ? 'bg-[#FFFFFF] text-[#6D4AFF] shadow-[0_2px_8px_-2px_rgba(109,74,255,0.2)]'
-                    : 'text-[#687087] hover:text-[#171A2B]'
+                    ? 'bg-[#FFFFFF] dark:bg-[#090D19] text-[#635BFF] dark:text-[#A5B4FC] shadow-[0_2px_8px_-2px_rgba(99,91,255,0.2)]'
+                    : 'text-[#64748B] dark:text-[#AAB4C8] hover:text-[#111827] dark:hover:text-[#F8FAFC]'
                 }`}
               >
                 {mode === 'login' ? 'Sign In' : 'Create Account'}
@@ -253,7 +257,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({
       {children}
 
       {footer && (
-        <div className="text-center text-xs text-[#687087] mt-6 font-medium space-y-2.5 pt-5 border-t border-[#E8EAF2]">
+        <div className="text-center text-xs text-[#64748B] dark:text-[#AAB4C8] mt-6 font-medium space-y-2.5 pt-5 border-t border-[#E2E8F0] dark:border-[#293044]">
           {footer}
         </div>
       )}
@@ -289,10 +293,10 @@ export const AuthFeedbackBanner: React.FC<AuthFeedbackBannerProps> = ({ type, me
 
   const styles =
     type === 'error'
-      ? 'bg-[#FFF0F3] border-[#FCCCD8] text-[#D92D58]'
+      ? 'bg-[#FFE4E6] border-[#FECDD3] text-[#E11D48]'
       : type === 'success'
-      ? 'bg-[#E8F8F0] border-[#BCE9D3] text-[#15803D]'
-      : 'bg-[#F4F1FF] border-[#DCD2FF] text-[#6D4AFF]';
+      ? 'bg-[#CCFBF1] border-[#99F6E4] text-[#0F766E]'
+      : 'bg-[#EDE9FE] border-[#C7D2FE] text-[#635BFF]';
 
   return (
     <motion.div
@@ -348,11 +352,11 @@ export const AuthInput: React.FC<AuthInputProps> = ({
 
   const wrapperClasses = hasError
     ? isFocused
-      ? 'border-[#EF476F] shadow-[0_0_0_4px_rgba(239,71,111,0.12)] bg-[#FFFFFF]'
-      : 'border-[#EF476F]/60 bg-[#FFFFFF]'
+      ? 'border-[#E11D48] shadow-[0_0_0_4px_rgba(225,29,72,0.12)] bg-[#FFFFFF] dark:bg-[#151C2E]'
+      : 'border-[#E11D48]/60 bg-[#FFFFFF] dark:bg-[#151C2E]'
     : isFocused
-    ? 'border-[#6D4AFF] shadow-[0_0_0_4px_rgba(109,74,255,0.12),0_4px_14px_-4px_rgba(109,74,255,0.18)] bg-[#FFFFFF]'
-    : 'border-[#E8EAF2] hover:border-[#CFC7F8] bg-[#FFFFFF]';
+    ? 'border-[#635BFF] dark:border-[#818CF8] shadow-[0_0_0_4px_rgba(99,91,255,0.12),0_4px_14px_-4px_rgba(99,91,255,0.18)] bg-[#FFFFFF] dark:bg-[#151C2E]'
+    : 'border-[#E2E8F0] dark:border-[#293044] hover:border-[#CFC7F8] dark:hover:border-[#818CF8]/60 bg-[#FFFFFF] dark:bg-[#151C2E]';
 
   return (
     <div className="space-y-1.5">
@@ -360,7 +364,11 @@ export const AuthInput: React.FC<AuthInputProps> = ({
         <label
           htmlFor={id}
           className={`block text-2xs font-bold uppercase tracking-wider transition-colors duration-200 ${
-            hasError ? 'text-[#EF476F]' : isFocused ? 'text-[#5B38F0]' : 'text-[#687087]'
+            hasError
+              ? 'text-[#E11D48] dark:text-[#FDA4AF]'
+              : isFocused
+              ? 'text-[#4F46E5] dark:text-[#A5B4FC]'
+              : 'text-[#64748B] dark:text-[#AAB4C8]'
           }`}
         >
           {label}
@@ -379,7 +387,11 @@ export const AuthInput: React.FC<AuthInputProps> = ({
           }
           transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
           className={`pl-3.5 pr-2.5 flex items-center justify-center shrink-0 pointer-events-none transition-colors duration-200 ${
-            hasError ? 'text-[#EF476F]' : isFocused ? 'text-[#6D4AFF]' : 'text-[#8E95AA]'
+            hasError
+              ? 'text-[#E11D48]'
+              : isFocused
+              ? 'text-[#635BFF] dark:text-[#818CF8]'
+              : 'text-[#94A3B8]'
           }`}
         >
           {icon}
@@ -395,7 +407,7 @@ export const AuthInput: React.FC<AuthInputProps> = ({
             setIsFocused(false);
             onBlur?.(e);
           }}
-          className={`w-full h-full !bg-transparent !border-0 focus:!border-0 focus:!shadow-none focus:!outline-none text-sm text-[#171A2B] placeholder-[#8E95AA] ${
+          className={`w-full h-full !bg-transparent !border-0 focus:!border-0 focus:!shadow-none focus:!outline-none text-sm text-[#111827] dark:text-[#F8FAFC] placeholder-[#94A3B8] dark:placeholder-[#64748B] ${
             rightSlot ? 'pr-1' : 'pr-3.5'
           } ${className}`}
           {...inputProps}
@@ -430,7 +442,7 @@ export const AuthPasswordToggle: React.FC<AuthPasswordToggleProps> = ({
       onClick={onToggle}
       aria-label={ariaLabel}
       aria-pressed={visible}
-      className="h-7 w-7 rounded-lg flex items-center justify-center text-[#687087] hover:text-[#6D4AFF] hover:bg-[#F1EDFF] transition-colors duration-200 cursor-pointer"
+      className="h-7 w-7 rounded-lg flex items-center justify-center text-[#64748B] dark:text-[#AAB4C8] hover:text-[#635BFF] dark:hover:text-[#A5B4FC] hover:bg-[#EDE9FE] dark:hover:bg-[#818CF8]/18 transition-colors duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
     >
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
@@ -477,7 +489,7 @@ export const AuthSubmitButton: React.FC<AuthSubmitButtonProps> = ({
           : { y: -1.5, transition: { duration: 0.2, ease: EASE_OUT_EXPO } }
       }
       whileTap={shouldReduceMotion || isDisabled ? undefined : { scale: 0.98 }}
-      className="relative w-full h-11 rounded-xl bg-gradient-to-r from-[#6D4AFF] via-[#7A52FA] to-[#8B5CF6] hover:from-[#5D38F5] hover:via-[#6C42F4] hover:to-[#7C4DF0] text-white font-semibold text-sm shadow-[0_6px_18px_-4px_rgba(109,74,255,0.4)] hover:shadow-[0_12px_26px_-4px_rgba(109,74,255,0.48)] transition-all duration-200 disabled:opacity-55 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer overflow-hidden"
+      className="relative w-full h-11 rounded-xl bg-gradient-to-r from-[#635BFF] via-[#7C3AED] to-[#8B5CF6] hover:from-[#4F46E5] hover:via-[#6C42F4] hover:to-[#7C4DF0] text-white font-semibold text-sm shadow-[0_6px_18px_-4px_rgba(99,91,255,0.4)] hover:shadow-[0_12px_26px_-4px_rgba(99,91,255,0.48)] transition-all duration-200 disabled:opacity-55 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer overflow-hidden"
     >
       <AnimatePresence mode="wait" initial={false}>
         {loading ? (

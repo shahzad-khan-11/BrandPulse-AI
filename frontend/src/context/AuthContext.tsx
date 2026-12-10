@@ -1,7 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
 import React, { createContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import api from '../services/api';
+import api, { invalidateApiCache } from '../services/api';
+import { useTheme } from './ThemeContext';
 
 export interface User {
   id: string;
@@ -39,14 +40,8 @@ export const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const root = window.document.documentElement;
-    root.classList.remove('dark');
-    root.classList.add('light');
-    localStorage.setItem('theme', 'light');
-    return 'light';
-  });
+  const [loading, setLoading] = useState<boolean>(() => Boolean(localStorage.getItem('token')));
+  const { resolvedTheme, toggleTheme } = useTheme();
 
   // Verify auth on mount
   useEffect(() => {
@@ -79,14 +74,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       window.removeEventListener('unauthorized', handleUnauthorized);
     };
   }, []);
-
-  // Enforce unified Light SaaS design system on root element
-  useEffect(() => {
-    const root = window.document.documentElement;
-    root.classList.remove('dark');
-    root.classList.add('light');
-    localStorage.setItem('theme', 'light');
-  }, [theme]);
 
   // Sync compact layout on mount
   useEffect(() => {
@@ -158,12 +145,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       localStorage.removeItem('token');
       localStorage.removeItem('refreshToken');
+      invalidateApiCache();
       setUser(null);
     }
-  };
-
-  const toggleTheme = () => {
-    setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
   };
 
   const updateUser = (userData: User) => {
@@ -171,7 +155,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, theme, login, register, logout, toggleTheme, updateUser }}>
+    <AuthContext.Provider
+      value={{ user, loading, theme: resolvedTheme, login, register, logout, toggleTheme, updateUser }}
+    >
       {children}
     </AuthContext.Provider>
   );

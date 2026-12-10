@@ -14,6 +14,16 @@ export const registerSchema = z.object({
     .max(100, { message: 'Organization name cannot exceed 100 characters' })
     .nullish()
     .or(z.literal('')),
+  companyName: z.string()
+    .trim()
+    .max(100, { message: 'Company name cannot exceed 100 characters' })
+    .nullish()
+    .or(z.literal('')),
+  company: z.string()
+    .trim()
+    .max(100, { message: 'Company name cannot exceed 100 characters' })
+    .nullish()
+    .or(z.literal('')),
   password: z.string()
     .min(6, { message: 'Password must be at least 6 characters long' })
     .max(100, { message: 'Password cannot exceed 100 characters' }),
@@ -42,10 +52,10 @@ export const resetPasswordSchema = z.object({
     .max(100, { message: 'Password cannot exceed 100 characters' }),
 });
 
-export const verifyEmailSchema = z.object({
-  token: z.string().min(1, { message: 'Verification token is required' }),
-});
-
 export const refreshTokenSchema = z.object({
   token: z.string().min(1, { message: 'Refresh token is required' }),
+});
+
+export const logoutSchema = z.object({
+  token: z.string().optional(),
 });

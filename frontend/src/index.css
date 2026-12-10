@@ -4,27 +4,239 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ═══════════════════════════════════════════
-   BRANDPULSE AI — LIGHT SAAS GLOBAL STYLES
-   ═══════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════════
+   BRANDPULSE AI — PHASE 01 DESIGN SYSTEM GLOBAL STYLES
+   Modern AI Intelligence + Classic Premium + Cinematic Motion
+   ═══════════════════════════════════════════════════════════════ */
 
 @layer base {
   html {
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    scroll-behavior: smooth;
   }
 
   body {
     @apply font-sans antialiased overflow-x-hidden;
+    font-family: var(--font-body);
     background-color: var(--color-bg);
     color: var(--color-text-primary);
     transition: background-color 0.2s ease, color 0.2s ease;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-    letter-spacing: -0.02em;
+    font-family: var(--font-heading);
+    letter-spacing: -0.022em;
     color: var(--color-text-primary);
   }
+
+  input,
+  textarea,
+  select {
+    background-color: var(--color-input);
+    border-color: var(--color-border);
+    color: var(--color-text-primary);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+    outline: none;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-text-faint);
+    opacity: 1;
+  }
+
+  input:focus,
+  textarea:focus,
+  select:focus {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px var(--ring-focus);
+    outline: none;
+  }
+
+  input:hover,
+  textarea:hover,
+  select:hover {
+    border-color: var(--border-hover);
+  }
+
+  input:disabled,
+  textarea:disabled,
+  select:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  select option {
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+  }
+}
+
+html.dark body,
+html.dark .app-root {
+  background-color: #090D19;
+  color: #F8FAFC;
+}
+
+html.dark aside {
+  background-color: #101626 !important;
+  border-color: #293044 !important;
+}
+
+/* Smooth theme transition across all BrandPulse surfaces */
+html,
+body,
+aside,
+header,
+main,
+section,
+footer,
+button,
+input,
+select,
+textarea {
+  transition-property: background-color, border-color, color;
+  transition-duration: 240ms;
+  transition-timing-function: ease;
+}
+
+/* Dark theme automatic bridge for legacy utility classes used across BrandPulse modules */
+html.dark .bg-white,
+html.dark .bg-\[\#FFFFFF\],
+html.dark .bg-\[\#FFFFFF\]\/92,
+html.dark .bg-\[\#FFFFFF\]\/90,
+html.dark .bg-\[\#FFFFFF\]\/95,
+html.dark .bg-\[\#FFFFFF\]\/85,
+html.dark .bg-\[\#FFFFFF\]\/80,
+html.dark .bg-\[\#FAFBFD\] {
+  background-color: #151C2E !important;
+}
+
+html.dark .bg-\[\#F7F8FC\],
+html.dark .bg-\[\#F8F9FC\],
+html.dark .bg-\[\#F8FAFC\] {
+  background-color: #090D19 !important;
+}
+
+html.dark .bg-\[\#F1F5F9\],
+html.dark .bg-slate-50,
+html.dark .bg-slate-100 {
+  background-color: #101626 !important;
+}
+
+html.dark .bg-\[\#EDE9FE\],
+html.dark .bg-\[\#EDE9FE\]\/70,
+html.dark .bg-\[\#EDE9FE\]\/60,
+html.dark .bg-\[\#EDE9FE\]\/55,
+html.dark .bg-\[\#EDE9FE\]\/45,
+html.dark .bg-\[\#EEF2FF\]\/60 {
+  background-color: rgba(129, 140, 248, 0.16) !important;
+}
+
+html.dark .border-\[\#E2E8F0\],
+html.dark .border-\[\#EDF2F7\],
+html.dark .border-\[\#F1F5F9\],
+html.dark .border-\[\#C7D2FE\],
+html.dark .border-\[\#DDD6FE\],
+html.dark .border-slate-200 {
+  border-color: #293044 !important;
+}
+
+html.dark .text-\[\#101321\],
+html.dark .text-\[\#111827\],
+html.dark .text-\[\#0F172A\],
+html.dark .text-\[\#1E293B\],
+html.dark .text-slate-900 {
+  color: #F8FAFC !important;
+}
+
+html.dark .text-\[\#334155\],
+html.dark .text-\[\#475569\],
+html.dark .text-\[\#64748B\],
+html.dark .text-slate-600,
+html.dark .text-slate-500 {
+  color: #AAB4C8 !important;
+}
+
+html.dark .text-\[\#635BFF\],
+html.dark .text-\[\#4F46E5\] {
+  color: #818CF8 !important;
+}
+
+html.dark .bg-\[\#635BFF\],
+html.dark .bg-\[\#635BFF\] * {
+  color: #FFFFFF !important;
+}
+
+html.dark .from-\[\#FFFFFF\],
+html.dark .via-\[\#FFFFFF\],
+html.dark .to-\[\#F7F8FC\],
+html.dark .to-\[\#EDE9FE\]\/55,
+html.dark .to-\[\#EDE9FE\]\/35,
+html.dark .to-\[\#EEF2FF\]\/45 {
+  --tw-gradient-from: #151C30 !important;
+  --tw-gradient-via: #151C30 !important;
+  --tw-gradient-to: #1B2438 !important;
+}
+
+/* Recharts dark theme compatibility */
+html.dark .recharts-cartesian-grid line {
+  stroke: #2A3449 !important;
+}
+html.dark .recharts-text {
+  fill: #94A3B8 !important;
+}
+html.dark .recharts-default-tooltip {
+  background-color: #151C30 !important;
+  border-color: #2A3449 !important;
+  color: #F8FAFC !important;
+}
+html.dark .recharts-tooltip-item,
+html.dark .recharts-tooltip-label {
+  color: #F8FAFC !important;
+}
+
+/* Dark theme semantic pill/tint contrast */
+html.dark .bg-\[\#CCFBF1\],
+html.dark .bg-\[\#CCFBF1\]\/60,
+html.dark .bg-\[\#CCFBF1\]\/45,
+html.dark .bg-\[\#CCFBF1\]\/40 {
+  background-color: rgba(20, 184, 166, 0.16) !important;
+}
+html.dark .text-\[\#0F766E\],
+html.dark .text-\[\#0D9488\] {
+  color: #5EEAD4 !important;
+}
+
+html.dark .bg-\[\#FFE4E6\],
+html.dark .bg-\[\#FFE4E6\]\/70,
+html.dark .bg-\[\#FFE4E6\]\/65,
+html.dark .bg-\[\#FFE4E6\]\/60,
+html.dark .bg-\[\#FFE4E6\]\/45,
+html.dark .bg-\[\#FFE4E6\]\/40 {
+  background-color: rgba(244, 63, 94, 0.16) !important;
+}
+html.dark .text-\[\#BE123C\],
+html.dark .text-\[\#E11D48\],
+html.dark .text-\[\#9F1239\] {
+  color: #FDA4AF !important;
+}
+
+html.dark .bg-\[\#FEF3C7\],
+html.dark .bg-\[\#FFFBEB\] {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+html.dark .text-\[\#B45309\],
+html.dark .text-\[\#92400E\] {
+  color: #FCD34D !important;
+}
+
+html.dark .bg-\[\#DBEAFE\],
+html.dark .bg-\[\#DBEAFE\]\/60 {
+  background-color: rgba(59, 130, 246, 0.16) !important;
+}
+html.dark .text-\[\#1D4ED8\],
+html.dark .text-\[\#2563EB\] {
+  color: #93C5FD !important;
 }
 
 /* ═══════════════════════════════════════════
@@ -87,12 +299,12 @@
   background-color: var(--color-card);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-card);
-  border-radius: 1rem;
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
+  border-radius: var(--radius-lg);
+  transition: transform 0.25s var(--ease-out-expo), border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
 }
 
 .glass-panel-hover {
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
+  transition: transform 0.25s var(--ease-out-expo), border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
 }
 
 .glass-panel-hover:hover {
@@ -122,11 +334,11 @@
 .glass-button-primary {
   background-color: var(--accent-primary);
   @apply text-white font-semibold px-5 py-2.5 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer border border-transparent;
-  box-shadow: 0 2px 6px rgba(109, 74, 255, 0.22);
+  box-shadow: 0 2px 6px rgba(99, 91, 255, 0.24);
 }
 
 .glass-button-primary:hover {
-  background-color: #5B38F0;
+  background-color: var(--accent-primary-hover);
   box-shadow: var(--shadow-glow-btn);
 }
 
@@ -138,8 +350,8 @@
 }
 
 .glass-button-secondary:hover {
-  background-color: #F8F9FC;
-  border-color: #D5CCF8;
+  background-color: var(--color-bg);
+  border-color: var(--border-glow);
 }
 
 /* Skeleton shimmer surface */
@@ -177,79 +389,34 @@
 }
 
 /* ═══════════════════════════════════════════
-   GLOBAL FORM FIELDS
-   ═══════════════════════════════════════════ */
-
-input,
-textarea,
-select {
-  background-color: var(--color-input);
-  border-color: var(--color-border);
-  color: var(--color-text-primary);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
-  outline: none;
-}
-
-input::placeholder,
-textarea::placeholder {
-  color: var(--color-text-faint);
-  opacity: 1 !important;
-}
-
-input:focus,
-textarea:focus,
-select:focus {
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 3px var(--ring-focus);
-  outline: none !important;
-}
-
-input:hover,
-textarea:hover,
-select:hover {
-  border-color: #CBD1E1;
-}
-
-input:disabled,
-textarea:disabled,
-select:disabled {
-  @apply opacity-50 cursor-not-allowed;
-}
-
-select option {
-  background-color: #FFFFFF;
-  color: #171A2B;
-}
-
-/* ═══════════════════════════════════════════
    MICRO-INTERACTIONS & ACCESSIBILITY
    ═══════════════════════════════════════════ */
 
 .hover-lift {
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.25s var(--ease-out-expo), box-shadow 0.25s var(--ease-out-expo);
 }
 .hover-lift:hover {
   transform: translateY(-2px);
 }
 
 .premium-gradient-text {
-  background-image: linear-gradient(90deg, #6D4AFF 0%, #8B5CF6 100%);
+  background-image: linear-gradient(90deg, #635BFF 0%, #8B5CF6 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 /* Light safety overrides for any remaining legacy dark utility classes inside sub-components */
-.text-slate-100,
-.text-slate-200 {
-  color: #171A2B;
+html:not(.dark) .text-slate-100,
+html:not(.dark) .text-slate-200 {
+  color: #111827;
 }
-.text-slate-300 {
-  color: #42495E;
+html:not(.dark) .text-slate-300 {
+  color: #334155;
 }
-.text-slate-400,
-.text-slate-500 {
-  color: #687087;
+html:not(.dark) .text-slate-400,
+html:not(.dark) .text-slate-500 {
+  color: #64748B;
 }
 
 /* ─── COMPACT LAYOUT OVERRIDES ─── */
@@ -310,6 +477,10 @@ html.compact-layout .gap-5 {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   *,
   *::before,
   *::after {

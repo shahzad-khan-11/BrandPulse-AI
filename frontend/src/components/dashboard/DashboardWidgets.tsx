@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatedCounter, Badge, Button, Card } from '../ui';
 import { EASE_OUT_EXPO } from '../../lib/motion';
+import { COLORS } from '../../lib/tokens';
 
 export interface BrandHealthCardProps {
   healthScore: number;
@@ -27,7 +28,7 @@ export interface BrandHealthCardProps {
 }
 
 /**
- * Executive Brand Health Score card with animated circular gauge, sentiment breakdown, and empty state.
+ * Executive Brand Health Score card with animated circular gauge and real sentiment breakdown.
  */
 export const BrandHealthSection: React.FC<BrandHealthCardProps> = ({
   healthScore,
@@ -45,7 +46,7 @@ export const BrandHealthSection: React.FC<BrandHealthCardProps> = ({
   const strokeOffset = circumference - (circumference * clampedScore) / 100;
 
   const isHealthy = averageSentimentScore >= 0;
-  const gaugeStroke = isHealthy ? '#16A36A' : '#EF476F';
+  const gaugeStroke = totalMentions === 0 ? COLORS.border : isHealthy ? COLORS.positive : COLORS.negative;
   const statusLabel =
     totalMentions === 0
       ? 'No Mentions Yet'
@@ -53,7 +54,7 @@ export const BrandHealthSection: React.FC<BrandHealthCardProps> = ({
       ? 'Strong Reputation'
       : clampedScore >= 50
       ? 'Moderate Stability'
-      : 'Reputation Risk';
+      : 'Needs Attention';
 
   const totalDist = positiveCount + neutralCount + negativeCount;
   const posPct = totalDist > 0 ? Math.round((positiveCount / totalDist) * 100) : 0;
@@ -64,10 +65,10 @@ export const BrandHealthSection: React.FC<BrandHealthCardProps> = ({
     <Card variant="glow" className="p-6 flex flex-col justify-between gap-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <span className="text-2xs font-extrabold uppercase tracking-widest text-[#6D4AFF]">
-            Brand Health Score
+          <span className="text-2xs font-bold uppercase tracking-widest text-[#635BFF]">
+            Brand Health
           </span>
-          <h3 className="text-lg font-extrabold text-[#171A2B] mt-1 font-display">
+          <h3 className="text-lg font-bold text-[#111827] mt-1 font-display">
             Reputation Posture
           </h3>
         </div>
@@ -80,22 +81,21 @@ export const BrandHealthSection: React.FC<BrandHealthCardProps> = ({
       </div>
 
       {totalMentions === 0 ? (
-        <div className="py-6 text-center rounded-2xl border border-dashed border-[#E8EAF2] bg-[#F8F9FC] px-4 space-y-2">
-          <p className="text-xs font-bold text-[#171A2B]">No mention signals recorded yet</p>
-          <p className="text-2xs text-[#687087]">
-            Sync mentions or log customer feedback to compute your live Brand Health Score.
+        <div className="py-6 text-center rounded-2xl border border-dashed border-[#E2E8F0] bg-[#F7F8FC] px-4 space-y-2">
+          <p className="text-xs font-bold text-[#111827]">No mention signals recorded yet</p>
+          <p className="text-2xs text-[#64748B]">
+            Sync mentions or log customer feedback to compute your live Brand Health score.
           </p>
         </div>
       ) : (
         <div className="flex flex-col sm:flex-row items-center gap-6">
-          {/* Circular Animated Gauge */}
           <div className="relative h-32 w-32 shrink-0 flex items-center justify-center">
             <svg className="w-full h-full -rotate-90" viewBox="0 0 128 128">
               <circle
                 cx="64"
                 cy="64"
                 r={radius}
-                stroke="#E8EAF2"
+                stroke={COLORS.border}
                 strokeWidth="9"
                 fill="transparent"
               />
@@ -117,50 +117,49 @@ export const BrandHealthSection: React.FC<BrandHealthCardProps> = ({
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-3xl font-extrabold text-[#171A2B] tabular-nums">
+              <span className="text-3xl font-extrabold text-[#111827] font-display tabular-nums">
                 <AnimatedCounter value={clampedScore} suffix="%" />
               </span>
-              <span className="text-[10px] font-bold uppercase text-[#687087]">Index</span>
+              <span className="text-[10px] font-bold uppercase text-[#64748B]">Index</span>
             </div>
           </div>
 
-          {/* Distribution Breakdown */}
           <div className="flex-1 w-full space-y-3">
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-semibold">
-                <span className="text-[#16A36A]">Positive ({positiveCount})</span>
-                <span className="text-[#171A2B] tabular-nums">{posPct}%</span>
+                <span className="text-[#0F766E]">Positive ({positiveCount})</span>
+                <span className="text-[#111827] tabular-nums">{posPct}%</span>
               </div>
-              <div className="h-2 rounded-full bg-[#F1F3F9] overflow-hidden">
-                <div className="h-full bg-[#16A36A] rounded-full" style={{ width: `${posPct}%` }} />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs font-semibold">
-                <span className="text-[#C87D0A]">Neutral ({neutralCount})</span>
-                <span className="text-[#171A2B] tabular-nums">{neuPct}%</span>
-              </div>
-              <div className="h-2 rounded-full bg-[#F1F3F9] overflow-hidden">
-                <div className="h-full bg-[#F4A62A] rounded-full" style={{ width: `${neuPct}%` }} />
+              <div className="h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
+                <div className="h-full bg-[#0D9488] rounded-full" style={{ width: `${posPct}%` }} />
               </div>
             </div>
 
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-semibold">
-                <span className="text-[#EF476F]">Negative ({negativeCount})</span>
-                <span className="text-[#171A2B] tabular-nums">{negPct}%</span>
+                <span className="text-[#B45309]">Neutral ({neutralCount})</span>
+                <span className="text-[#111827] tabular-nums">{neuPct}%</span>
               </div>
-              <div className="h-2 rounded-full bg-[#F1F3F9] overflow-hidden">
-                <div className="h-full bg-[#EF476F] rounded-full" style={{ width: `${negPct}%` }} />
+              <div className="h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
+                <div className="h-full bg-[#D97706] rounded-full" style={{ width: `${neuPct}%` }} />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs font-semibold">
+                <span className="text-[#BE123C]">Negative ({negativeCount})</span>
+                <span className="text-[#111827] tabular-nums">{negPct}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
+                <div className="h-full bg-[#E11D48] rounded-full" style={{ width: `${negPct}%` }} />
               </div>
             </div>
           </div>
         </div>
       )}
 
-      <div className="pt-3 border-t border-[#E8EAF2] flex items-center justify-between gap-3">
-        <span className="text-2xs text-[#687087] font-semibold">
+      <div className="pt-3 border-t border-[#E2E8F0] flex items-center justify-between gap-3">
+        <span className="text-2xs text-[#64748B] font-semibold">
           Avg score: {averageSentimentScore.toFixed(2)} across {totalMentions} mentions
         </span>
         <Button variant="outline-glow" size="sm" onClick={onInspectHealth}>
@@ -214,11 +213,11 @@ export const UnifiedMentionsPreview: React.FC<UnifiedMentionsPreviewProps> = ({
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="font-display font-bold text-base text-[#171A2B] flex items-center gap-2">
-            <MessageSquare className="h-4.5 w-4.5 text-[#6D4AFF]" />
-            Recent Brand Mentions
+          <h3 className="font-display font-bold text-base text-[#111827] flex items-center gap-2">
+            <MessageSquare className="h-4.5 w-4.5 text-[#635BFF]" />
+            Recent Mentions
           </h3>
-          <p className="text-xs text-[#687087] mt-0.5">
+          <p className="text-xs text-[#64748B] mt-0.5">
             Latest monitored conversations for {brandName}
           </p>
         </div>
@@ -231,8 +230,8 @@ export const UnifiedMentionsPreview: React.FC<UnifiedMentionsPreviewProps> = ({
               onClick={() => setSentimentFilter(filterKey)}
               className={`px-3 py-1.5 rounded-xl text-2xs font-bold uppercase tracking-wider border transition-all cursor-pointer ${
                 sentimentFilter === filterKey
-                  ? 'bg-[#6D4AFF] text-white border-[#6D4AFF]'
-                  : 'bg-white text-[#687087] border-[#E8EAF2] hover:border-[#6D4AFF]/35 hover:text-[#171A2B]'
+                  ? 'bg-[#635BFF] text-white border-[#635BFF]'
+                  : 'bg-[#FFFFFF] text-[#64748B] border-[#E2E8F0] hover:border-[#C4B5FD] hover:text-[#111827]'
               }`}
             >
               {filterKey}
@@ -251,7 +250,7 @@ export const UnifiedMentionsPreview: React.FC<UnifiedMentionsPreviewProps> = ({
 
       {filtered.length === 0 ? (
         <Card className="p-8 text-center">
-          <p className="text-xs text-[#687087] font-medium">
+          <p className="text-xs text-[#64748B] font-medium">
             No {sentimentFilter === 'all' ? '' : sentimentFilter} mentions match the current brand
             and city filter.
           </p>
@@ -266,7 +265,7 @@ export const UnifiedMentionsPreview: React.FC<UnifiedMentionsPreviewProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="muted">{mention.source}</Badge>
-                      <span className="text-2xs font-bold text-[#6D4AFF]">{brandName}</span>
+                      <span className="text-2xs font-bold text-[#635BFF]">{brandName}</span>
                       {isHighRisk && (
                         <Badge variant="negative" dot pulse>
                           {mention.priority} risk
@@ -276,17 +275,17 @@ export const UnifiedMentionsPreview: React.FC<UnifiedMentionsPreviewProps> = ({
                     <Badge variant={mention.sentiment}>{mention.sentiment}</Badge>
                   </div>
 
-                  <p className="text-xs text-[#171A2B] leading-relaxed line-clamp-3">
-                    "{mention.content}"
+                  <p className="text-xs text-[#111827] leading-relaxed line-clamp-3">
+                    &ldquo;{mention.content}&rdquo;
                   </p>
                 </div>
 
-                <div className="pt-3 border-t border-[#E8EAF2] flex items-center justify-between gap-3 text-[11px] text-[#687087]">
+                <div className="pt-3 border-t border-[#E2E8F0] flex items-center justify-between gap-3 text-[11px] text-[#64748B]">
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-semibold text-[#171A2B] truncate">@{mention.author}</span>
+                    <span className="font-semibold text-[#111827] truncate">@{mention.author}</span>
                     {mention.location?.city && (
                       <span className="inline-flex items-center gap-1 truncate">
-                        <MapPin className="h-3 w-3 text-[#6D4AFF]" />
+                        <MapPin className="h-3 w-3 text-[#635BFF]" />
                         {mention.location.city}
                       </span>
                     )}
@@ -296,7 +295,7 @@ export const UnifiedMentionsPreview: React.FC<UnifiedMentionsPreviewProps> = ({
                   <button
                     type="button"
                     onClick={() => onInspectMention(mention)}
-                    className="text-2xs font-bold text-[#6D4AFF] hover:text-[#5835EB] transition-colors shrink-0 cursor-pointer"
+                    className="text-2xs font-bold text-[#635BFF] hover:text-[#5249F5] transition-colors shrink-0 cursor-pointer"
                   >
                     View Details →
                   </button>
@@ -315,6 +314,7 @@ interface IntelligenceWidgetsGridProps {
   activeBrandName: string;
   healthScore: number;
   totalMentions: number;
+  peerBrands?: Array<{ name: string; healthScore: number; mentions: number }>;
   cityStats: Array<{
     city: string;
     reputationScore: number;
@@ -331,13 +331,14 @@ interface IntelligenceWidgetsGridProps {
 }
 
 /**
- * Six Brand Intelligence Widgets grounded in active workspace data (+ clearly labeled illustrative benchmark).
+ * Six Brand Intelligence Widgets grounded strictly in active workspace data.
  */
 export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = ({
   brands,
   activeBrandName,
   healthScore,
   totalMentions,
+  peerBrands = [],
   cityStats,
   trendingTopics,
   businessRisks,
@@ -355,16 +356,21 @@ export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = (
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4);
 
+  const comparablePeers = peerBrands.filter((p) => p.mentions > 0);
+  const shortTopics = trendingTopics
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && t.length <= 36 && !/[.?!]\s/.test(t))
+    .slice(0, 6);
+
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="font-display font-bold text-base text-[#171A2B] flex items-center gap-2">
-          <Sparkles className="h-4.5 w-4.5 text-[#6D4AFF]" />
-          Brand Intelligence Snapshot
+        <h3 className="font-display font-bold text-base text-[#111827] flex items-center gap-2">
+          <Sparkles className="h-4.5 w-4.5 text-[#635BFF]" />
+          Intelligence &amp; Issues Overview
         </h3>
-        <p className="text-xs text-[#687087] mt-0.5">
-          Focused intelligence cards summarizing configured brands, risks, topics, and customer
-          voice.
+        <p className="text-xs text-[#64748B] mt-0.5">
+          Important issues, latest AI insights, regional signals, and recent brand activity.
         </p>
       </div>
 
@@ -372,8 +378,8 @@ export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = (
         {/* 1. Configured Brands */}
         <Card hoverable className="p-5 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-[#171A2B] flex items-center gap-2">
-              <Award className="h-4 w-4 text-[#16A36A]" />
+            <h4 className="text-sm font-bold text-[#111827] font-display flex items-center gap-2">
+              <Award className="h-4 w-4 text-[#0D9488]" />
               Configured Brands
             </h4>
             <Badge variant="positive">{brands.length} Active</Badge>
@@ -382,14 +388,18 @@ export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = (
             {brands.slice(0, 3).map((b) => (
               <div
                 key={b._id}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] text-xs"
+                className="flex items-center justify-between p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0] text-xs"
               >
-                <span className="font-bold text-[#171A2B] flex items-center gap-2 truncate">
-                  <Building2 className="h-3.5 w-3.5 text-[#6D4AFF]" />
+                <span className="font-bold text-[#111827] flex items-center gap-2 truncate">
+                  <Building2 className="h-3.5 w-3.5 text-[#635BFF]" />
                   {b.name}
                 </span>
-                <span className="text-2xs font-bold text-[#6D4AFF] shrink-0">
-                  {b.name === activeBrandName ? `${healthScore}% Health` : 'Monitored'}
+                <span className="text-2xs font-bold text-[#635BFF] shrink-0">
+                  {b.name === activeBrandName
+                    ? totalMentions > 0
+                      ? `${healthScore}% Health`
+                      : 'No data yet'
+                    : 'Monitored'}
                 </span>
               </div>
             ))}
@@ -397,63 +407,76 @@ export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = (
           <button
             type="button"
             onClick={onOpenBrands}
-            className="text-left text-2xs font-bold text-[#6D4AFF] hover:text-[#5835EB] cursor-pointer"
+            className="text-left text-2xs font-bold text-[#635BFF] hover:text-[#5249F5] cursor-pointer"
           >
             Manage Monitored Brands →
           </button>
         </Card>
 
-        {/* 2. Competitor Comparison (Clearly Labeled Benchmark) */}
+        {/* 2. Brand Comparison (Only Comparable Data) */}
         <Card hoverable className="p-5 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-sm font-bold text-[#171A2B] flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-[#6D4AFF]" />
-              Competitor Comparison
+            <h4 className="text-sm font-bold text-[#111827] font-display flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-[#635BFF]" />
+              Brand Comparison
             </h4>
-            <Badge variant="purple">Sample Baseline</Badge>
+            <Badge variant="indigo">
+              {comparablePeers.length >= 2 ? `${comparablePeers.length} Comparable` : 'Workspace'}
+            </Badge>
           </div>
-          <div className="space-y-2.5">
-            {[
-              { label: activeBrandName, score: healthScore || 82, bar: 'bg-[#6D4AFF]' },
-              { label: 'Market Benchmark A', score: 74, bar: 'bg-[#4785F5]' },
-              { label: 'Market Benchmark B', score: 66, bar: 'bg-[#9CA3AF]' },
-            ].map((row) => (
-              <div key={row.label} className="space-y-1">
-                <div className="flex justify-between text-2xs font-semibold">
-                  <span className="text-[#171A2B] truncate">{row.label}</span>
-                  <span className="text-[#687087] tabular-nums">{row.score}%</span>
+          {comparablePeers.length >= 2 ? (
+            <div className="space-y-2.5">
+              {comparablePeers.slice(0, 3).map((row, index) => (
+                <div key={row.name} className="space-y-1">
+                  <div className="flex justify-between text-2xs font-semibold">
+                    <span className="text-[#111827] truncate">{row.name}</span>
+                    <span className="text-[#64748B] tabular-nums">
+                      {row.healthScore}% ({row.mentions})
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        index === 0 ? 'bg-[#635BFF]' : index === 1 ? 'bg-[#8B5CF6]' : 'bg-[#0D9488]'
+                      }`}
+                      style={{ width: `${Math.max(4, Math.min(100, row.healthScore))}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-[#F1F3F9] overflow-hidden">
-                  <div className={`h-full rounded-full ${row.bar}`} style={{ width: `${row.score}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="text-[10px] text-[#687087]">
-            Active brand uses live score ({totalMentions} mentions); peers shown as illustrative
-            baseline.
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-[#64748B] py-3 leading-relaxed">
+              Comparison requires at least two brands with recorded mentions. Sync mentions across
+              another brand to compare health scores side by side.
+            </p>
+          )}
+          <p className="text-[11px] text-[#64748B]">
+            {comparablePeers.length >= 2
+              ? 'Comparing live health scores across brands with recorded mentions.'
+              : 'Only brands with comparable mention volume are shown.'}
           </p>
         </Card>
 
         {/* 3. Emerging Topics */}
         <Card hoverable className="p-5 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-[#171A2B] flex items-center gap-2">
-              <Flame className="h-4 w-4 text-[#F4A62A]" />
-              Emerging Topics
+            <h4 className="text-sm font-bold text-[#111827] font-display flex items-center gap-2">
+              <Flame className="h-4 w-4 text-[#D97706]" />
+              Trending Topics
             </h4>
-            <Badge variant="neutral">{trendingTopics.length} Topics</Badge>
+            <Badge variant="neutral">{shortTopics.length} Topics</Badge>
           </div>
-          {trendingTopics.length === 0 ? (
-            <p className="text-xs text-[#687087] py-4">
-              Run AI news analysis or sync mentions to extract emerging conversation themes.
+          {shortTopics.length === 0 ? (
+            <p className="text-xs text-[#64748B] py-4">
+              Run AI news analysis or sync mentions to extract concise conversation topics.
             </p>
           ) : (
             <div className="flex flex-wrap gap-2">
-              {trendingTopics.slice(0, 6).map((topic, idx) => (
+              {shortTopics.map((topic, idx) => (
                 <span
                   key={idx}
-                  className="px-2.5 py-1 rounded-lg bg-[#F1EDFF] border border-[#6D4AFF]/15 text-2xs font-bold text-[#6D4AFF]"
+                  className="px-2.5 py-1 rounded-lg bg-[#EDE9FE] border border-[#DDD6FE] text-2xs font-bold text-[#4F46E5]"
                 >
                   #{topic}
                 </span>
@@ -463,32 +486,32 @@ export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = (
           <button
             type="button"
             onClick={onOpenTopics}
-            className="text-left text-2xs font-bold text-[#6D4AFF] hover:text-[#5835EB] cursor-pointer"
+            className="text-left text-2xs font-bold text-[#635BFF] hover:text-[#5249F5] cursor-pointer"
           >
             Inspect Topic Coverage →
           </button>
         </Card>
 
-        {/* 4. Reputation Risk Overview */}
+        {/* 4. Important Issues / Reputation Risk Overview */}
         <Card hoverable className="p-5 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-[#171A2B] flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-[#EF476F]" />
-              Reputation Risk Overview
+            <h4 className="text-sm font-bold text-[#111827] font-display flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-[#E11D48]" />
+              Important Issues
             </h4>
             <Badge variant={businessRisks.length > 0 ? 'negative' : 'positive'}>
               {businessRisks.length} Flagged
             </Badge>
           </div>
           {businessRisks.length === 0 ? (
-            <p className="text-xs text-[#687087] py-4">
-              No active critical business risks detected in the latest brand news audit.
+            <p className="text-xs text-[#64748B] py-4">
+              No active critical business risks detected in the latest brand audit.
             </p>
           ) : (
-            <ul className="space-y-2 text-xs text-[#4B5565]">
+            <ul className="space-y-2 text-xs text-[#334155]">
               {businessRisks.slice(0, 3).map((risk, idx) => (
                 <li key={idx} className="flex items-start gap-2">
-                  <AlertTriangle className="h-3.5 w-3.5 text-[#EF476F] shrink-0 mt-0.5" />
+                  <AlertTriangle className="h-3.5 w-3.5 text-[#E11D48] shrink-0 mt-0.5" />
                   <span className="line-clamp-2">{risk}</span>
                 </li>
               ))}
@@ -497,20 +520,20 @@ export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = (
           <button
             type="button"
             onClick={onOpenRisks}
-            className="text-left text-2xs font-bold text-[#EF476F] hover:underline cursor-pointer"
+            className="text-left text-2xs font-bold text-[#BE123C] hover:underline cursor-pointer"
           >
-            Open Risk & Crisis Drawer →
+            Open Risk &amp; Crisis Drawer →
           </button>
         </Card>
 
-        {/* 5. Customer Feedback Summary */}
+        {/* 5. Regional & Language Breakdown */}
         <Card hoverable className="p-5 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-[#171A2B] flex items-center gap-2">
-              <Globe className="h-4 w-4 text-[#4785F5]" />
-              Customer Feedback Summary
+            <h4 className="text-sm font-bold text-[#111827] font-display flex items-center gap-2">
+              <Globe className="h-4 w-4 text-[#3B82F6]" />
+              Languages &amp; Cities
             </h4>
-            <Badge variant="neutral">Languages & Cities</Badge>
+            <Badge variant="blue">Regional</Badge>
           </div>
           <div className="space-y-2.5">
             {topLanguages.length > 0 ? (
@@ -518,22 +541,22 @@ export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = (
                 {topLanguages.map(([lang, count]) => (
                   <span
                     key={lang}
-                    className="px-2.5 py-1 rounded-lg bg-[#EAF2FF] border border-[#4785F5]/20 text-2xs font-semibold text-[#171A2B]"
+                    className="px-2.5 py-1 rounded-lg bg-[#DBEAFE]/70 border border-[#BFDBFE] text-2xs font-semibold text-[#111827]"
                   >
-                    {lang}: <strong className="text-[#4785F5]">{count}</strong>
+                    {lang}: <strong className="text-[#1D4ED8]">{count}</strong>
                   </span>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-[#687087]">No language distribution recorded yet.</p>
+              <p className="text-xs text-[#64748B]">No language distribution recorded yet.</p>
             )}
 
             {topCities.length > 0 && (
-              <div className="pt-2 border-t border-[#E8EAF2] space-y-1">
+              <div className="pt-2 border-t border-[#E2E8F0] space-y-1">
                 {topCities.map((c) => (
-                  <div key={c.city} className="flex justify-between text-2xs text-[#4B5565]">
+                  <div key={c.city} className="flex justify-between text-2xs text-[#475569]">
                     <span>{c.city}</span>
-                    <span className="font-bold text-[#16A36A] tabular-nums">
+                    <span className="font-bold text-[#0F766E] tabular-nums">
                       {c.reputationScore}% ({c.totalMentions})
                     </span>
                   </div>
@@ -543,16 +566,16 @@ export const IntelligenceWidgetsGrid: React.FC<IntelligenceWidgetsGridProps> = (
           </div>
         </Card>
 
-        {/* 6. Recent AI Insights */}
+        {/* 6. Latest AI Insights */}
         <Card hoverable className="p-5 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-[#171A2B] flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#6D4AFF]" />
-              Recent AI Insights
+            <h4 className="text-sm font-bold text-[#111827] font-display flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[#635BFF]" />
+              Latest AI Insights
             </h4>
-            <Badge variant="purple">Executive Brief</Badge>
+            <Badge variant="indigo">Executive Brief</Badge>
           </div>
-          <p className="text-xs text-[#4B5565] leading-relaxed line-clamp-4">
+          <p className="text-xs text-[#475569] leading-relaxed line-clamp-4">
             {executiveSummary ||
               'Refresh AI News Analysis or generate an Executive Report to synthesize key reputation takeaways for this brand.'}
           </p>

@@ -4,13 +4,30 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#635BFF" />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('brandpulse-theme') || 'light';
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved =
+            stored === 'system' ? (prefersDark ? 'dark' : 'light') : stored === 'dark' ? 'dark' : 'light';
+          var root = document.documentElement;
+          root.classList.remove('light', 'dark');
+          root.classList.add(resolved);
+          root.style.colorScheme = resolved;
+          root.style.backgroundColor = resolved === 'dark' ? '#090D19' : '#F8F9FC';
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <title>BrandPulse AI | AI-Powered Brand Monitoring & Sentiment Analysis</title>
+    <title>BrandPulse AI | AI-Powered Brand Reputation Monitoring &amp; Sentiment Analysis</title>
   </head>
   <body>
     <div id="root"></div>

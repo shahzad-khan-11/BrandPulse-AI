@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import axios from 'axios';
+import axios, { type AxiosRequestConfig } from 'axios';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 const api = axios.create({
   baseURL: API_URL,
+  timeout: 25000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -12,6 +13,38 @@ const api = axios.create({
 
 let isRefreshing = false;
 let failedQueue: Array<{ resolve: (token: string) => void; reject: (error: any) => void }> = [];
+
+// Track active slow requests to surface honest Render cold-start status
+let pendingRequests = 0;
+let wakingTimer: number | null = null;
+let isServerWaking = false;
+
+const notifyWakingStart = () => {
+  pendingRequests += 1;
+  if (pendingRequests === 1 && typeof window !== 'undefined' && wakingTimer === null) {
+    wakingTimer = window.setTimeout(() => {
+      wakingTimer = null;
+      if (pendingRequests > 0 && !isServerWaking) {
+        isServerWaking = true;
+        window.dispatchEvent(new CustomEvent('bp:server-waking', { detail: { waking: true } }));
+      }
+    }, 2400);
+  }
+};
+
+const notifyWakingEnd = () => {
+  pendingRequests = Math.max(0, pendingRequests - 1);
+  if (pendingRequests === 0 && typeof window !== 'undefined') {
+    if (wakingTimer !== null) {
+      window.clearTimeout(wakingTimer);
+      wakingTimer = null;
+    }
+    if (isServerWaking) {
+      isServerWaking = false;
+      window.dispatchEvent(new CustomEvent('bp:server-waking', { detail: { waking: false } }));
+    }
+  }
+};
 
 const processQueue = (error: any, token: string | null = null) => {
   failedQueue.forEach((prom) => {
@@ -24,9 +57,67 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = [];
 };
 
-// Interceptor to add JWT token to requests
+// Lightweight short-TTL + in-flight deduplication cache for shared read-only endpoints
+const getResponseCache = new Map<string, { expiresAt: number; data: any }>();
+const getInFlightCache = new Map<string, Promise<any>>();
+
+export const cachedGet = async <T = any>(
+  url: string,
+  config?: AxiosRequestConfig,
+  ttlMs = 5000
+): Promise<T> => {
+  const tokenKey = typeof localStorage !== 'undefined' ? localStorage.getItem('token') || 'anon' : 'anon';
+  const cacheKey = `${tokenKey.slice(-12)}:${url}:${JSON.stringify(config?.params || {})}`;
+  const now = Date.now();
+
+  const cached = getResponseCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.data as T;
+  }
+
+  const existingInFlight = getInFlightCache.get(cacheKey);
+  if (existingInFlight) {
+    return existingInFlight as Promise<T>;
+  }
+
+  const reqPromise = api
+    .get<T>(url, config)
+    .then((res) => {
+      getResponseCache.set(cacheKey, { expiresAt: Date.now() + ttlMs, data: res });
+      return res as unknown as T;
+    })
+    .finally(() => {
+      getInFlightCache.delete(cacheKey);
+    });
+
+  getInFlightCache.set(cacheKey, reqPromise);
+  return reqPromise;
+};
+
+export const invalidateApiCache = (prefix?: string) => {
+  if (!prefix) {
+    getResponseCache.clear();
+    return;
+  }
+  for (const key of getResponseCache.keys()) {
+    if (key.includes(prefix)) {
+      getResponseCache.delete(key);
+    }
+  }
+};
+
+const isRetryableColdStartError = (error: any): boolean => {
+  if (axios.isCancel(error)) return false;
+  const method = String(error?.config?.method || '').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  const status = error?.response?.status;
+  return !error?.response || status === 502 || status === 503 || status === 504;
+};
+
+// Interceptor to add JWT token and track Render cold-start latency
 api.interceptors.request.use(
   (config) => {
+    notifyWakingStart();
     const token = localStorage.getItem('token');
     if (token && config.headers) {
       if (typeof config.headers.set === 'function') {
@@ -38,14 +129,39 @@ api.interceptors.request.use(
     }
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => {
+    notifyWakingEnd();
+    return Promise.reject(error);
+  }
 );
 
-// Interceptor to handle automatic token refresh rotation
+// Interceptor to handle automatic token refresh rotation & safe GET cold-start retries
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    notifyWakingEnd();
+    return response;
+  },
   async (error) => {
+    notifyWakingEnd();
     const originalRequest = error.config;
+
+    if (!originalRequest || axios.isCancel(error)) {
+      return Promise.reject(error);
+    }
+
+    // Bounded retry for safe idempotent GET requests during Render Free cold start
+    if (isRetryableColdStartError(error)) {
+      const retryCount = Number(originalRequest._coldRetryCount || 0);
+      if (retryCount < 2 && !originalRequest.signal?.aborted) {
+        originalRequest._coldRetryCount = retryCount + 1;
+        const delayMs = retryCount === 0 ? 1000 : 2500;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (originalRequest.signal?.aborted) {
+          return Promise.reject(error);
+        }
+        return api(originalRequest);
+      }
+    }
 
     if (error.response?.status === 401 && !originalRequest._retry) {
       if (isRefreshing) {
@@ -72,7 +188,9 @@ api.interceptors.response.use(
 
       const refreshToken = localStorage.getItem('refreshToken');
       if (!refreshToken) {
-        localStorage.clear();
+        localStorage.removeItem('token');
+        localStorage.removeItem('refreshToken');
+        invalidateApiCache();
         window.dispatchEvent(new Event('unauthorized'));
         isRefreshing = false;
         return Promise.reject(error);
@@ -99,7 +217,9 @@ api.interceptors.response.use(
         return api(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        localStorage.clear();
+        localStorage.removeItem('token');
+        localStorage.removeItem('refreshToken');
+        invalidateApiCache();
         window.dispatchEvent(new Event('unauthorized'));
         isRefreshing = false;
         return Promise.reject(refreshError);

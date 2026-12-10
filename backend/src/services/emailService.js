@@ -380,25 +380,6 @@ export const sendWelcomeEmail = async (email, name) => {
 };
 
 /**
- * Email verification — sent after registration
- */
-export const sendVerificationEmail = async (email, verificationToken) => {
-  const verifyUrl = `${process.env.FRONTEND_URL || 'https://brandpulse-ai-three.vercel.app'}/verify-email?token=${verificationToken}`;
-  const content = `
-    <h2 style="margin:0 0 16px;font-size:22px;font-weight:700;color:#e2e8f0;">
-      Verify Your Email Address 🔑
-    </h2>
-    <p style="color:#94a3b8;margin:0 0 16px;">
-      Thank you for signing up with BrandPulse AI. Click the button below to verify your email and activate your account.
-    </p>
-    ${ctaButton(verifyUrl, 'Verify Email Address')}
-    ${warningBox('This verification link expires in 24 hours. If you did not register, ignore this email.')}
-    ${fallbackLink(verifyUrl)}
-  `;
-  return sendEmail({ to: email, subject: 'Verify Your BrandPulse AI Account 🔑', html: wrapTemplate(content) });
-};
-
-/**
  * Password reset — sent on forgot-password request
  */
 export const sendPasswordResetEmail = async (email, resetToken) => {
@@ -475,47 +456,6 @@ export const sendReportGeneratedEmail = async (email, name, reportName, brandNam
     ${ctaButton(`${process.env.FRONTEND_URL || 'https://brandpulse-ai-three.vercel.app'}/reports`, 'View Report')}
   `;
   return sendEmail({ to: email, subject: `BrandPulse AI — New Report: ${reportName} 📊`, html: wrapTemplate(content) });
-};
-
-/**
- * Email verified notification
- */
-export const sendEmailVerifiedEmail = async (email, name) => {
-  const content = `
-    <h2 style="margin:0 0 16px;font-size:22px;font-weight:700;color:#e2e8f0;">
-      Email Verified Successfully 🎉
-    </h2>
-    <p style="color:#94a3b8;margin:0 0 16px;">Hello <strong style="color:#e2e8f0;">${name || 'User'}</strong>,</p>
-    <p style="color:#94a3b8;margin:0 0 16px;">
-      Your email address <strong style="color:#e2e8f0;">${email}</strong> has been successfully verified for BrandPulse AI.
-    </p>
-    <div style="background-color:#052e16;border:1px solid #16a34a;border-radius:8px;padding:16px;margin:16px 0;">
-      <p style="margin:0;color:#4ade80;font-weight:600;">✅ Full Account Access Unlocked</p>
-      <p style="margin:6px 0 0;font-size:13px;color:#86efac;">You can now use all features of your BrandPulse AI workspace.</p>
-    </div>
-    ${ctaButton(`${process.env.FRONTEND_URL || 'https://brandpulse-ai-three.vercel.app'}/login`, 'Go to Dashboard')}
-  `;
-  return sendEmail({ to: email, subject: 'BrandPulse AI - Email Verified 🎉', html: wrapTemplate(content) });
-};
-
-/**
- * Login OTP verification email — sent during login
- */
-export const sendLoginOtpEmail = async (email, name, otpCode) => {
-  const content = `
-    <h2 style="margin:0 0 16px;font-size:22px;font-weight:700;color:#e2e8f0;">
-      Your Login Verification Code 🔐
-    </h2>
-    <p style="color:#94a3b8;margin:0 0 16px;">Hello <strong style="color:#e2e8f0;">${name || 'User'}</strong>,</p>
-    <p style="color:#94a3b8;margin:0 0 16px;">
-      Use the following 6-digit code to complete your login to BrandPulse AI:
-    </p>
-    <div style="background:linear-gradient(135deg,#1e1b4b 0%,#312e81 100%);border:2px border #6366f1;border-radius:12px;padding:20px;margin:24px 0;text-align:center;">
-      <span style="font-size:36px;font-weight:900;letter-spacing:10px;color:#a5b4fc;font-family:monospace;">${otpCode}</span>
-    </div>
-    ${warningBox('This OTP is valid for 5 minutes and can only be used once. If you did not attempt to log in, you can ignore this email.')}
-  `;
-  return sendEmail({ to: email, subject: `[${otpCode}] BrandPulse AI — Login Verification Code 🔐`, html: wrapTemplate(content) });
 };
 
 /**

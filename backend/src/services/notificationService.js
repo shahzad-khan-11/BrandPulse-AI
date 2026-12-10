@@ -2,11 +2,61 @@ import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import logger from '../config/logger.js';
 
+const DEDUP_WINDOW_MS = 12 * 60 * 60 * 1000;
+
 /**
- * Creates a notification in MongoDB.
- * If userId is null but organizationId is provided, broadcasts to all members of the organization.
- * 
- * @param {object} params Notification details 
+ * Creates a deduplicated notification in MongoDB so repeated syncs or logins
+ * do not flood unread counts to 99+.
+ */
+const upsertDeduplicatedNotification = async ({
+  userId,
+  organizationId,
+  brandId,
+  title,
+  message,
+  category = 'system',
+  priority = 'INFO',
+  icon = '',
+  actionUrl = '',
+  metadata = {},
+}) => {
+  const cutoff = new Date(Date.now() - DEDUP_WINDOW_MS);
+  const existing = await Notification.findOne({
+    userId,
+    brandId: brandId || null,
+    category,
+    title,
+    isRead: false,
+    isDeleted: { $ne: true },
+    createdAt: { $gte: cutoff },
+  });
+
+  if (existing) {
+    existing.message = message;
+    existing.priority = priority;
+    existing.metadata = { ...(existing.metadata || {}), ...metadata, lastRepeatedAt: new Date().toISOString() };
+    await existing.save();
+    return existing;
+  }
+
+  return Notification.create({
+    userId,
+    recipient: userId,
+    organizationId,
+    brandId,
+    title,
+    message,
+    category,
+    priority,
+    icon,
+    actionUrl,
+    metadata,
+  });
+};
+
+/**
+ * Creates a notification in MongoDB with automatic 12h unread deduplication.
+ * If userId is null but organizationId is provided, notifies members of the organization cleanly.
  */
 export const pushNotification = async ({
   userId,
@@ -18,29 +68,26 @@ export const pushNotification = async ({
   priority = 'INFO',
   icon = '',
   actionUrl = '',
-  metadata = {}
+  metadata = {},
 }) => {
   try {
-    // If no specific userId is given, broadcast to all users in the organization
     if (!userId && organizationId) {
-      const users = await User.find({ organization: organizationId });
-      const notifications = users.map(u => ({
-        userId: u._id,
-        recipient: u._id,
-        organizationId,
-        brandId,
-        title,
-        message,
-        category,
-        priority,
-        icon,
-        actionUrl,
-        metadata
-      }));
-      if (notifications.length > 0) {
-        await Notification.insertMany(notifications);
-        logger.info(`[Notification Service] Broadcasted "${title}" to ${notifications.length} users in org ${organizationId}`);
+      const users = await User.find({ organization: organizationId }).select('_id').lean();
+      for (const u of users) {
+        await upsertDeduplicatedNotification({
+          userId: u._id,
+          organizationId,
+          brandId,
+          title,
+          message,
+          category,
+          priority,
+          icon,
+          actionUrl,
+          metadata,
+        });
       }
+      logger.info(`[Notification Service] Processed "${title}" for ${users.length} users in org ${organizationId}`);
       return;
     }
 
@@ -49,9 +96,8 @@ export const pushNotification = async ({
       return;
     }
 
-    const notification = await Notification.create({
+    const notification = await upsertDeduplicatedNotification({
       userId,
-      recipient: userId,
       organizationId,
       brandId,
       title,
@@ -60,7 +106,7 @@ export const pushNotification = async ({
       priority,
       icon,
       actionUrl,
-      metadata
+      metadata,
     });
 
     logger.info(`[Notification Service] Created notification "${title}" for user ${userId}`);

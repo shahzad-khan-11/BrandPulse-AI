@@ -1,6 +1,33 @@
+import crypto from 'crypto';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import logger from '../config/logger.js';
 import { geminiQueue } from '../utils/geminiQueue.js';
+
+const AI_MODEL_ID = 'gemini-3.1-flash-lite';
+const AI_CACHE_TTL_MS = 30 * 60 * 1000;
+const aiCache = new Map();
+const aiInFlight = new Map();
+
+const getCacheKey = (op, text) =>
+  crypto.createHash('sha256').update(`${op}|${AI_MODEL_ID}|${String(text || '').trim()}`).digest('hex');
+
+const readCache = (key) => {
+  const hit = aiCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    aiCache.delete(key);
+    return null;
+  }
+  return hit.data;
+};
+
+const writeCache = (key, data) => {
+  if (aiCache.size >= 250) {
+    const oldest = aiCache.keys().next().value;
+    aiCache.delete(oldest);
+  }
+  aiCache.set(key, { data, expiresAt: Date.now() + AI_CACHE_TTL_MS });
+};
 
 let genAI = null;
 
@@ -142,23 +169,30 @@ export const generateRegionalFallback = (content) => {
  * @returns {Promise<object>} Analysis result containing language, sentiment, confidence, emotion, summary, and legacy fields.
  */
 export const analyzeRegionalContent = async (content) => {
-  logger.info(`[AI Service] Incoming content: "${content.substring(0, 60)}..."`);
-  
+  const safeText = String(content || '').trim();
+  logger.info(`[AI Service] Incoming content: "${safeText.substring(0, 60)}..."`);
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'PLACEHOLDER' || apiKey.startsWith('your_')) {
     logger.warn('[AI Service] GEMINI_API_KEY is missing or placeholder. Running regional local fallback...');
-    return generateRegionalFallback(content);
+    return generateRegionalFallback(safeText);
   }
 
-  const client = getGenAIClient();
+  const cacheKey = getCacheKey('regional', safeText.slice(0, 2000));
+  const cached = readCache(cacheKey);
+  if (cached) return cached;
+  if (aiInFlight.has(cacheKey)) return aiInFlight.get(cacheKey);
 
-  logger.info(`[AI Service] Sending request to Gemini using gemini-3.1-flash-lite...`);
-  const model = client.getGenerativeModel({
-    model: 'gemini-3.1-flash-lite',
-    generationConfig: {
-      responseMimeType: 'application/json',
-    },
-  });
+  const run = (async () => {
+    const client = getGenAIClient();
+
+    logger.info(`[AI Service] Sending request to Gemini using ${AI_MODEL_ID}...`);
+    const model = client.getGenerativeModel({
+      model: AI_MODEL_ID,
+      generationConfig: {
+        responseMimeType: 'application/json',
+      },
+    });
 
   const prompt = `
     You are an expert brand analyst specialized in Indian regional languages and culture.
@@ -202,42 +236,49 @@ export const analyzeRegionalContent = async (content) => {
     }
     
     Content to analyze:
-    "${content.replace(/"/g, '\\"')}"
+    "${safeText.slice(0, 2000).replace(/"/g, '\\"')}"
   `;
 
-  const result = await geminiQueue.enqueue(() => model.generateContent(prompt), { label: 'Regional Content Analysis' });
-  const text = result.response.text();
-  logger.info(`[AI Service] Received raw Gemini response: ${text.trim()}`);
+    const result = await geminiQueue.enqueue(() => model.generateContent(prompt), { label: 'Regional Content Analysis' });
+    const text = result.response.text();
 
-  const parsedData = JSON.parse(text);
-  
-  // Calculate sentiment score equivalent for legacy fields
-  let sentimentScore = 0.0;
-  if (parsedData.sentiment === 'positive') sentimentScore = parsedData.confidence || 0.8;
-  if (parsedData.sentiment === 'negative') sentimentScore = -(parsedData.confidence || 0.8);
+    const parsedData = JSON.parse(text);
 
-  logger.info(`[AI Service] Successfully parsed Gemini analysis response`);
-  return {
-    language: parsedData.language || 'English',
-    translatedContent: parsedData.translatedContent || content,
-    sentiment: parsedData.sentiment || 'neutral',
-    confidence: parsedData.confidence !== undefined ? parsedData.confidence : 0.8,
-    emotion: parsedData.emotion || parsedData.emotionalTone || 'neutral',
-    summary: parsedData.summary || parsedData.explanation || 'Analyzed by BrandPulse AI.',
-    sentimentScore,
-    aiAnalysis: {
-      keyThemes: parsedData.keyThemes || [],
-      emotionalTone: parsedData.emotion || parsedData.emotionalTone || 'neutral',
-      suggestedAction: parsedData.suggestedAction || 'No immediate action required.',
-      explanation: parsedData.explanation || 'Regional analysis completed by BrandPulse AI.',
-      suggestedReplies: parsedData.suggestedReplies || {
-        hindiReply: '',
-        englishReply: '',
-        friendlyReply: '',
-        professionalReply: ''
+    // Calculate sentiment score equivalent for legacy fields
+    let sentimentScore = 0.0;
+    if (parsedData.sentiment === 'positive') sentimentScore = parsedData.confidence || 0.8;
+    if (parsedData.sentiment === 'negative') sentimentScore = -(parsedData.confidence || 0.8);
+
+    logger.info(`[AI Service] Successfully parsed Gemini analysis response`);
+    const output = {
+      language: parsedData.language || 'English',
+      translatedContent: parsedData.translatedContent || safeText,
+      sentiment: parsedData.sentiment || 'neutral',
+      confidence: parsedData.confidence !== undefined ? parsedData.confidence : 0.8,
+      emotion: parsedData.emotion || parsedData.emotionalTone || 'neutral',
+      summary: parsedData.summary || parsedData.explanation || 'Analyzed by BrandPulse AI.',
+      sentimentScore,
+      aiAnalysis: {
+        keyThemes: parsedData.keyThemes || [],
+        emotionalTone: parsedData.emotion || parsedData.emotionalTone || 'neutral',
+        suggestedAction: parsedData.suggestedAction || 'No immediate action required.',
+        explanation: parsedData.explanation || 'Regional analysis completed by BrandPulse AI.',
+        suggestedReplies: parsedData.suggestedReplies || {
+          hindiReply: '',
+          englishReply: '',
+          friendlyReply: '',
+          professionalReply: ''
+        }
       }
-    }
-  };
+    };
+    writeCache(cacheKey, output);
+    return output;
+  })().finally(() => {
+    aiInFlight.delete(cacheKey);
+  });
+
+  aiInFlight.set(cacheKey, run);
+  return run;
 };
 
 /**

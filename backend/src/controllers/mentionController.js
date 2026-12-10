@@ -4,45 +4,152 @@ import { analyzeRegionalContent, analyzeSpamAndPriority, generateAIReply } from 
 import { analyzeMentionThreats } from '../services/threatService.js';
 import { resolveLocationForMention, getCityRegistry } from '../services/locationService.js';
 import { dispatchWebhook } from '../services/webhookService.js';
-import { calculateBrandInsights } from '../services/insightService.js';
 import { pushNotification } from '../services/notificationService.js';
 import { sendCriticalThreatAlertEmail } from '../services/emailService.js';
+import { syncAndAnalyzeNewsForBrand } from '../services/newsService.js';
 import BrandResponse from '../models/BrandResponse.js';
 import ReportCase from '../models/ReportCase.js';
 import RestrictionRecord from '../models/RestrictionRecord.js';
+import { buildRealMentionFilter } from '../utils/mentionQueryFilter.js';
+import { getCanonicalBrandAnalytics, invalidateBrandBriefingCache } from '../services/canonicalAnalyticsService.js';
+import { isSafeExternalUrl } from '../services/providerRegistry.js';
 import logger from '../config/logger.js';
 
-// @desc    Get mentions for a brand with filters and pagination
+const SOURCE_GROUP_MAP = {
+  news: ['news'],
+  social: ['youtube', 'reddit', 'x', 'twitter', 'facebook', 'instagram', 'linkedin', 'quora', 'web'],
+  reviews: ['csv_import', 'google_business_profile'],
+  manual: ['custom', 'manual'],
+};
+
+// @desc    Get mentions for a brand with filters, date windows, sorting, and batched replyStats
 // @route   GET /api/mentions/brand/:brandId
 // @access  Private
 export const getMentions = async (req, res, next) => {
   const { brandId } = req.params;
-    const { source, sentiment, language, search, priority, city, isDemo, dataSource, page, limit, sort } = req.query;
+  const {
+    source,
+    sourceGroup,
+    sentiment,
+    language,
+    search,
+    priority,
+    city,
+    dateRange = 'all',
+    dataSource,
+    page = 1,
+    limit = 15,
+    sort = 'newest',
+  } = req.query;
 
-    try {
-      // Verify brand ownership scope
-      const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
-      if (!brand) {
-        return res.status(404).json({ success: false, message: 'Brand not found' });
-      }
+  try {
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
+    if (!brand) {
+      return res.status(404).json({ success: false, message: 'Brand not found' });
+    }
 
-      const filters = { brand: brandId };
+    const rawFilters = {
+      brand: brandId,
+      source: { $ne: 'google_reviews' },
+    };
 
-      if (source) filters.source = source;
-      if (sentiment) filters.sentiment = sentiment;
-      if (language) filters.language = language;
-      if (priority) filters.priority = priority;
-      if (city) filters['location.city'] = city;
-      if (isDemo !== undefined && isDemo !== '') filters.isDemo = isDemo === 'true';
-      if (dataSource) filters.dataSource = dataSource;
-      if (search) {
-        filters.content = { $regex: search, $options: 'i' };
-      }
+    if (sourceGroup && SOURCE_GROUP_MAP[String(sourceGroup).toLowerCase()]) {
+      rawFilters.source = { $in: SOURCE_GROUP_MAP[String(sourceGroup).toLowerCase()] };
+    } else if (source) {
+      rawFilters.source = String(source).toLowerCase();
+    }
 
-    const results = await BrandMentionRepository.paginate(filters, { page, limit, sort });
+    if (sentiment) rawFilters.sentiment = String(sentiment).toLowerCase();
+    if (language) rawFilters.language = language;
+    if (priority) rawFilters.priority = String(priority).toLowerCase();
+    if (city) rawFilters['location.city'] = city;
+    if (dataSource && dataSource !== 'demo') rawFilters.dataSource = dataSource;
+
+    if (dateRange && dateRange !== 'all') {
+      const days = dateRange === 'today' || dateRange === '24h' ? 1 : dateRange === '7d' ? 7 : 30;
+      rawFilters.publishedAt = { $gte: new Date(Date.now() - days * 24 * 60 * 60 * 1000) };
+    }
+
+    if (search && String(search).trim()) {
+      const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      rawFilters.$or = [
+        { content: { $regex: escaped, $options: 'i' } },
+        { author: { $regex: escaped, $options: 'i' } },
+        { aiSummary: { $regex: escaped, $options: 'i' } },
+      ];
+    }
+
+    const sortSpec =
+      sort === 'oldest'
+        ? { publishedAt: 1 }
+        : sort === 'highest_risk'
+          ? { priority: 1, publishedAt: -1 }
+          : { publishedAt: -1, createdAt: -1 };
+
+    const filters = buildRealMentionFilter(rawFilters);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 15));
+
+    const [docs, total] = await Promise.all([
+      BrandMentionRepository.model
+        .find(filters)
+        .sort(sortSpec)
+        .skip((pageNum - 1) * limitNum)
+        .limit(limitNum)
+        .lean(),
+      BrandMentionRepository.model.countDocuments(filters),
+    ]);
+
+    // Single batch BrandResponse summary query (eliminates N+1 HTTP calls from UI)
+    const mentionIds = docs.map((d) => d._id);
+    const responseStatsRows =
+      mentionIds.length > 0
+        ? await BrandResponse.aggregate([
+            { $match: { mention: { $in: mentionIds }, isDemo: { $ne: true } } },
+            {
+              $group: {
+                _id: '$mention',
+                total: { $sum: 1 },
+                dispatched: { $sum: { $cond: [{ $eq: ['$status', 'DISPATCHED'] }, 1, 0] } },
+              },
+            },
+          ])
+        : [];
+
+    const statsByMentionId = new Map(
+      responseStatsRows.map((row) => [
+        String(row._id),
+        {
+          total: row.total || 0,
+          dispatched: row.dispatched || 0,
+          statusSummary:
+            row.dispatched > 0
+              ? `${row.dispatched} prepared`
+              : row.total > 0
+                ? `${row.total} draft(s)`
+                : 'No drafts yet',
+        },
+      ])
+    );
+
+    const enriched = docs.map((d) => ({
+      ...d,
+      replyStats: statsByMentionId.get(String(d._id)) || {
+        total: 0,
+        dispatched: 0,
+        statusSummary: 'No drafts yet',
+      },
+    }));
+
     res.json({
       success: true,
-      ...results,
+      data: enriched,
+      pagination: {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        pages: Math.max(1, Math.ceil(total / limitNum)),
+      },
     });
   } catch (error) {
     next(error);
@@ -63,16 +170,15 @@ export const createMention = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
-    // Call Gemini AI analysis
+    // Call Gemini AI analysis first, then threat & spam analysis concurrently
     logger.info(`Analyzing regional sentiment for brand ${brand.name}...`);
     const analysis = await analyzeRegionalContent(content);
 
-    // Call threat analysis service
-    logger.info(`Analyzing threat levels & priority rating...`);
-    const threatInfo = await analyzeMentionThreats(content, analysis.sentiment);
-
-    // Call spam/fake detection service
-    const spamInfo = await analyzeSpamAndPriority(content, analysis.sentiment);
+    logger.info(`Analyzing threat levels & spam classification...`);
+    const [threatInfo, spamInfo] = await Promise.all([
+      analyzeMentionThreats(content, analysis.sentiment),
+      analyzeSpamAndPriority(content, analysis.sentiment),
+    ]);
 
     // Resolve hyperlocal location
     const locationInfo = resolveLocationForMention(content, analysis.language, source || 'custom', req.body.location);
@@ -158,6 +264,8 @@ export const createMention = async (req, res, next) => {
       }
     }
 
+    await invalidateBrandBriefingCache(brand._id);
+
     res.status(201).json({ success: true, data: mention });
   } catch (error) {
     next(error);
@@ -176,203 +284,29 @@ export const getCities = async (req, res, next) => {
   }
 };
 
-// @desc    Get aggregated sentiment metrics for dashboard charts
+// @desc    Get canonical aggregated sentiment metrics for dashboard charts (consistent with Briefing & Copilot)
 // @route   GET /api/mentions/brand/:brandId/metrics
 // @access  Private
 export const getSentimentMetrics = async (req, res, next) => {
   const { brandId } = req.params;
-  const { city } = req.query;
+  const { city = '', dateRange = '7d' } = req.query;
 
   try {
-    // Verify brand ownership scope
     const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
-    // Get all mentions to calculate city-wise stats
-    const allMentions = await BrandMentionRepository.find({ brand: brandId });
-
-    // Filter mentions for the rest of the metrics if a city is specified
-    const mentions = city 
-      ? allMentions.filter(m => m.location?.city === city) 
-      : allMentions;
-
-    // 1. Sentiment Count breakdown
-    const sentimentCounts = { positive: 0, neutral: 0, negative: 0 };
-    let totalScore = 0;
-
-    // 2. Mentions by Source
-    const sourceCounts = {};
-
-    // 3. Mentions by Language
-    const languageCounts = { English: 0, Hindi: 0, Bhojpuri: 0, Maithili: 0, Bengali: 0 };
-
-    // 4. Mentions over time (last 7 days)
-    const timeline = {};
-    for (let i = 6; i >= 0; i--) {
-      const dateStr = new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      timeline[dateStr] = { positive: 0, neutral: 0, negative: 0, total: 0 };
-    }
-
-    mentions.forEach((mention) => {
-      // Counts
-      sentimentCounts[mention.sentiment]++;
-      totalScore += mention.sentimentScore;
-
-      // Source
-      sourceCounts[mention.source] = (sourceCounts[mention.source] || 0) + 1;
-
-      // Language
-      const lang = mention.language || 'English';
-      languageCounts[lang] = (languageCounts[lang] || 0) + 1;
-
-      // Timeline
-      const dateStr = new Date(mention.publishedAt).toISOString().split('T')[0];
-      if (timeline[dateStr]) {
-        timeline[dateStr][mention.sentiment]++;
-        timeline[dateStr].total++;
-      }
-    });
-
-    const averageSentimentScore = mentions.length > 0 ? (totalScore / mentions.length).toFixed(2) : 0;
-
-    // Transform timeline into a sorted array
-    const timelineData = Object.keys(timeline).map((date) => ({
-      date,
-      ...timeline[date],
-    }));
-
-    // 5. Generate City-Wise Stats (using allMentions so we see all cities)
-    const cityWise = {};
-    allMentions.forEach((mention) => {
-      const mCity = mention.location?.city || 'Unknown';
-      if (!cityWise[mCity]) {
-        cityWise[mCity] = {
-          city: mCity,
-          state: mention.location?.state || 'Unknown',
-          region: mention.location?.region || 'Unknown',
-          positive: 0,
-          neutral: 0,
-          negative: 0,
-          total: 0,
-          totalScore: 0,
-          alertsCount: 0,
-        };
-      }
-      cityWise[mCity][mention.sentiment]++;
-      cityWise[mCity].total++;
-      cityWise[mCity].totalScore += mention.sentimentScore || 0;
-      if (mention.priority === 'critical' || mention.priority === 'high' || mention.sentiment === 'negative') {
-        cityWise[mCity].alertsCount++;
-      }
-    });
-
-    const cityWiseStats = Object.keys(cityWise).map((cKey) => {
-      const stats = cityWise[cKey];
-      const avgScore = stats.total > 0 ? stats.totalScore / stats.total : 0;
-      const reputationScore = Math.round((avgScore + 1) * 50);
-      return {
-        city: stats.city,
-        state: stats.state,
-        region: stats.region,
-        sentimentBreakdown: {
-          positive: stats.positive,
-          neutral: stats.neutral,
-          negative: stats.negative,
-        },
-        averageSentimentScore: Number(avgScore.toFixed(2)),
-        reputationScore,
-        alertsCount: stats.alertsCount,
-        totalMentions: stats.total,
-      };
-    });
-
-    // 6. Generate Hyperlocal Trending Topics
-    const cityTrends = {};
-    allMentions.forEach((mention) => {
-      const mCity = mention.location?.city || 'Unknown';
-      if (mCity === 'Unknown') return;
-
-      if (!cityTrends[mCity]) {
-        cityTrends[mCity] = {
-          city: mCity,
-          keywords: new Set(),
-          hashtags: new Set(),
-          topics: new Set(),
-          issues: new Set(),
-        };
-      }
-
-      const contentLower = (mention.content || '').toLowerCase();
-      // Extract hashtags
-      const hashtags = mention.content.match(/#\w+/g) || [];
-      hashtags.forEach(tag => cityTrends[mCity].hashtags.add(tag));
-
-      // Extract keywords
-      const stopWords = ['about', 'there', 'their', 'would', 'could', 'should', 'brand', brand.name.toLowerCase()];
-      const words = contentLower.match(/[a-z]+/gi) || [];
-      words.forEach(w => {
-        if (w.length > 4 && !stopWords.includes(w)) {
-          cityTrends[mCity].keywords.add(w);
-        }
-      });
-
-      // Extract topics based on themes/summary
-      if (mention.summary) {
-        cityTrends[mCity].topics.add(mention.summary);
-      } else if (mention.aiAnalysis?.keyThemes) {
-        mention.aiAnalysis.keyThemes.forEach(theme => cityTrends[mCity].topics.add(theme));
-      }
-
-      // Extract issues if negative sentiment
-      if (mention.sentiment === 'negative') {
-        cityTrends[mCity].issues.add(mention.summary || mention.content);
-      }
-    });
-
-    const hyperlocalTrends = Object.keys(cityTrends).map((cKey) => {
-      const trends = cityTrends[cKey];
-      
-      // Fallbacks if sets are empty
-      if (trends.hashtags.size === 0) {
-        trends.hashtags.add(`#${trends.city.replace(/\s+/g, '')}`);
-        trends.hashtags.add(`#${brand.name.replace(/\s+/g, '')}${trends.city.replace(/\s+/g, '')}`);
-      }
-      if (trends.keywords.size === 0) {
-        trends.keywords.add('service');
-        trends.keywords.add('performance');
-        trends.keywords.add('satisfaction');
-      }
-      if (trends.topics.size === 0) {
-        trends.topics.add('Local brand adoption');
-        trends.topics.add('Product feedback');
-      }
-      if (trends.issues.size === 0) {
-        trends.issues.add('None detected');
-      }
-
-      return {
-        city: trends.city,
-        keywords: Array.from(trends.keywords).slice(0, 5),
-        hashtags: Array.from(trends.hashtags).slice(0, 4),
-        topics: Array.from(trends.topics).slice(0, 3),
-        issues: Array.from(trends.issues).slice(0, 3),
-      };
+    const canonical = await getCanonicalBrandAnalytics({
+      brandId,
+      brandDoc: brand,
+      dateRange,
+      city,
     });
 
     res.json({
       success: true,
-      data: {
-        totalMentions: mentions.length,
-        averageSentimentScore: Number(averageSentimentScore),
-        sentimentBreakdown: sentimentCounts,
-        sourceBreakdown: sourceCounts,
-        languageBreakdown: languageCounts,
-        timeline: timelineData,
-        cityWiseStats,
-        hyperlocalTrends,
-      },
+      data: canonical,
     });
   } catch (error) {
     next(error);
@@ -380,6 +314,7 @@ export const getSentimentMetrics = async (req, res, next) => {
 };
 
 // @desc    Simulate brand web monitoring (Scrape & Analyze)
+// @desc    Sync real news and brand coverage feeds into workspace
 // @route   POST /api/mentions/brand/:brandId/sync
 // @access  Private
 export const syncBrandMentions = async (req, res, next) => {
@@ -391,393 +326,65 @@ export const syncBrandMentions = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
-    // Standard list of realistic mock brand mentions
-    // Standard list of realistic mock brand mentions with regional Indian language support
-    const mockTemplates = [
-      {
-        source: 'twitter',
-        author: '@tech_guru',
-        content: `Just got my hands on the new features from ${brand.name}! This is absolutely amazing and makes our workflow 10x faster. Highly recommended.`,
-        daysAgo: 0,
-      },
-      {
-        source: 'reddit',
-        author: 'u/curious_coder',
-        content: `Is anyone else experiencing issues with ${brand.name} today? The system is throwing random errors when loading dashboards. Pretty frustrating.`,
-        daysAgo: 1,
-      },
-      {
-        source: 'news',
-        author: 'TechCrunch',
-        content: `With its recent updates, ${brand.name} continues to position itself as a standard player in the market. Developers are excited, though pricing plans remain a concern for smaller startups.`,
-        daysAgo: 2,
-      },
-      {
-        source: 'local_news',
-        author: 'Patna Herald',
-        content: `स्थानीय समाचार: ${brand.name} ने पटना में अपना नया ऑपरेशन सेंटर खोल दिया है। सेवा बहुत बढ़िया है।`,
-        daysAgo: 2,
-      },
-      {
-        source: 'rss',
-        author: 'TechRSS Feed',
-        content: `RSS Feed: Discover how ${brand.name} utilizes hyperlocal source monitoring to target Tier 2 and Tier 3 Indian markets.`,
-        daysAgo: 3,
-      },
-      {
-        source: 'regional_news',
-        author: 'Pune Express',
-        content: `प्रादेशिक बातमी: ${brand.name} पुणेकरांसाठी खूप चांगले आणि सोयीचे ठरत आहे. खूप छान आहे.`,
-        daysAgo: 3,
-      },
-      {
-        source: 'regional_blogs',
-        author: 'BanglaBlog Tech',
-        content: `ব্লগ: ${brand.name} এর সার্ভিসটা খুব ভালো, আমি এটা ব্যবহার করে অত্যন্ত আনন্দিত।`,
-        daysAgo: 4,
-      },
-      {
-        source: 'google_reviews',
-        author: 'Ravi Kumar',
-        content: `Google Review: Excellent customer service from ${brand.name}! Highly recommended.`,
-        daysAgo: 4,
-      },
-      {
-        source: 'youtube',
-        author: 'Reviewer Rohit',
-        content: `YouTube: Explaining the new dashboard dashboard features of ${brand.name}. Excellent performance.`,
-        daysAgo: 5,
-      },
-      {
-        source: 'x',
-        author: '@kerala_tech',
-        content: `X: Excited to announce ${brand.name} is now monitoring Malayalam customer feedback. Great product.`,
-        daysAgo: 5,
-      },
-    ];
+    const syncResult = await syncAndAnalyzeNewsForBrand({
+      brandDoc: brand,
+      user: req.user,
+      dateRange: '7d',
+      force: true,
+    });
 
-    const savedMentions = [];
+    const latestNewsMentions = (
+      await BrandMentionRepository.find(
+        { brand: brand._id, source: 'news', isDeleted: false },
+        '-publishedAt'
+      )
+    ).slice(0, 15);
 
-    // Analyze and save each template
-    for (const template of mockTemplates) {
-      // Perform AI Analysis
-      const analysis = await analyzeRegionalContent(template.content);
-
-      // Call threat analysis service
-      const threatInfo = await analyzeMentionThreats(template.content, analysis.sentiment);
-
-      // Resolve hyperlocal location
-      const locationInfo = resolveLocationForMention(template.content, analysis.language, template.source);
-
-      const publishedAt = new Date();
-      publishedAt.setDate(publishedAt.getDate() - template.daysAgo);
-
-      const mention = await BrandMentionRepository.create({
-        brand: brand._id,
-        source: template.source,
-        content: template.content,
-        translatedContent: analysis.translatedContent || '',
-        author: template.author,
-        url: `https://example.com/mention/${Math.floor(Math.random() * 100000)}`,
-        publishedAt,
-        sentiment: analysis.sentiment,
-        sentimentScore: analysis.sentimentScore,
-        language: analysis.language,
-        confidence: analysis.confidence,
-        emotion: analysis.emotion,
-        summary: analysis.summary,
-        aiAnalysis: analysis.aiAnalysis,
-        location: locationInfo,
-        sourcePlatform: locationInfo.sourcePlatform,
-        priority: threatInfo.priority,
-        threatAnalysis: {
-          detectedThreats: threatInfo.detectedThreats,
-          explanation: threatInfo.explanation
-        }
-      });
-
-      savedMentions.push(mention);
-
-      // Dispatch webhook events to n8n triggers
-      if (process.env.N8N_WEBHOOK_URL) {
-        dispatchWebhook(process.env.N8N_WEBHOOK_URL, {
-          event: 'mention.created',
-          timestamp: new Date().toISOString(),
-          brandName: brand.name,
-          mention: {
-            _id: mention._id,
-            brand: mention.brand,
-            author: mention.author,
-            source: mention.source,
-            content: mention.content,
-          }
-        }).catch(err => logger.error('n8n general webhook dispatch error:', err));
-
-        if (mention.sentiment === 'negative') {
-          dispatchWebhook(process.env.N8N_WEBHOOK_URL, {
-            event: 'mention.alert.negative',
-            timestamp: new Date().toISOString(),
-            brandName: brand.name,
-            data: {
-              id: mention._id,
-              author: mention.author,
-              source: mention.source,
-              content: mention.content,
-              sentimentScore: mention.sentimentScore,
-              emotionalTone: analysis.aiAnalysis.emotionalTone,
-              suggestedAction: analysis.aiAnalysis.suggestedAction,
-            },
-          }).catch(err => logger.error('n8n negative webhook dispatch error:', err));
-        }
-      }
-    }
-
-    // Recalculate and update AI Insights in the background/inline
-    try {
-      const allMentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
-      await calculateBrandInsights(brandId, allMentions, true);
-      logger.info(`[Sync Mentions] Generated fresh AI insights for brand ${brand.name}`);
-    } catch (insightsErr) {
-      logger.error(`[Sync Mentions] Failed to recalculate AI insights: ${insightsErr.message}`);
-    }
-
-    // Generate dynamic notifications for this sync event
-    try {
-      if (savedMentions.length > 0) {
+    if (syncResult.mentionsInserted > 0) {
+      try {
         await pushNotification({
           userId: req.user._id,
           organizationId: req.user.organization || null,
           brandId: brand._id,
-          title: 'Sync Mentions Completed',
-          message: `Successfully synced and analyzed ${savedMentions.length} new mentions for ${brand.name}.`,
+          title: 'Live Feeds Synchronized',
+          message: `Collected ${syncResult.newlyFetched} new article(s) and synced ${syncResult.mentionsInserted} brand mention(s) for ${brand.name}.`,
           category: 'monitoring',
           priority: 'INFO',
-          metadata: { brandName: brand.name }
+          actionUrl: '/news-media',
+          metadata: { brandName: brand.name },
         });
-
-        for (const m of savedMentions) {
-          const isHighRisk = m.priority === 'critical' || m.priority === 'high' || m.sentiment === 'negative';
-          if (isHighRisk) {
-            await pushNotification({
-              userId: req.user._id,
-              organizationId: req.user.organization || null,
-              brandId: brand._id,
-              title: m.threatAnalysis?.detectedThreats?.length > 0 ? '🚨 Identity Threat Detected' : '🚨 High Risk Mention',
-              message: `A sudden increase in negative sentiment has been detected.`,
-              category: m.threatAnalysis?.detectedThreats?.length > 0 ? 'threat' : 'sentiment',
-              priority: 'HIGH',
-              actionUrl: `/mentions`,
-              metadata: {
-                brandName: brand.name,
-                city: m.location?.city || brand.city,
-                author: m.author,
-                sentiment: m.sentiment
-              }
-            });
-          }
-        }
+      } catch (notifErr) {
+        logger.error(`[Sync Mentions] Notification generation failed: ${notifErr.message}`);
       }
-    } catch (notifErr) {
-      logger.error(`[Sync Mentions] Notification generation failed: ${notifErr.message}`);
     }
 
     res.json({
       success: true,
-      message: `Successfully synced and analyzed ${savedMentions.length} mentions for ${brand.name}`,
-      data: savedMentions,
+      inserted: syncResult.mentionsInserted,
+      newlyFetched: syncResult.newlyFetched,
+      duplicatesSkipped: syncResult.duplicatesSkipped,
+      analysisFailures: syncResult.analysisFailures,
+      providers: syncResult.providers,
+      message:
+        syncResult.newlyFetched > 0
+          ? `Fetched ${syncResult.newlyFetched} new article(s) for ${brand.name}.`
+          : `No new unread articles detected (${syncResult.duplicatesSkipped} already tracked).`,
+      data: latestNewsMentions,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Seed realistic demo dataset for demo mode
+// @desc    Demo seeding disabled — platform uses real monitored records only
 // @route   POST /api/mentions/brand/:brandId/seed-demo
 // @access  Private
-export const seedDemoMentions = async (req, res, next) => {
-  const { brandId } = req.params;
-
-  try {
-    const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
-    if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
-
-    const demoSamples = [
-      {
-        content: `Outstanding product quality and ultra-fast delivery from ${brand.name} in Patna! Absolutely loving the customer experience. #Satisfaction #${brand.name.replace(/\s+/g, '')}`,
-        author: 'Aarav Sharma',
-        source: 'x',
-        sentiment: 'positive',
-        sentimentScore: 0.9,
-        language: 'English',
-        emotion: 'joy',
-        priority: 'low',
-        priorityReason: 'Positive review with high customer satisfaction score.',
-        aiClassification: 'GENUINE',
-        aiConfidence: 0.95,
-        aiReason: 'Authentic user review with specific location markers.',
-        location: { city: 'Patna', state: 'Bihar', country: 'India', sourcePlatform: 'X' },
-        hashtags: [`#${brand.name.replace(/\s+/g, '')}`, '#Satisfaction', '#Patna'],
-        isDemo: true,
-        dataSource: 'demo',
-      },
-      {
-        content: `${brand.name} ka service bilkul khrab hai Patna me, delivery delayed by 4 days without any response! #DeliveryFail #${brand.name.replace(/\s+/g, '')}`,
-        author: 'Vikram Singh',
-        source: 'twitter',
-        sentiment: 'negative',
-        sentimentScore: -0.85,
-        language: 'Hinglish',
-        emotion: 'frustration',
-        priority: 'high',
-        priorityReason: 'Repeated delivery delay complaints affecting brand reputation in Patna.',
-        aiClassification: 'GENUINE',
-        aiConfidence: 0.92,
-        aiReason: 'Genuine customer complaint expressing dissatisfaction in Hinglish.',
-        location: { city: 'Patna', state: 'Bihar', country: 'India', sourcePlatform: 'Twitter' },
-        hashtags: [`#${brand.name.replace(/\s+/g, '')}`, '#DeliveryFail', '#Patna'],
-        isDemo: true,
-        dataSource: 'demo',
-      },
-      {
-        content: `${brand.name} के उत्पाद दिल्ली में बहुत ही घटिया हैं। कस्टमर केयर कोई जवाब नहीं दे रहा है। #DelhiComplaints`,
-        author: 'Priya Verma',
-        source: 'facebook',
-        sentiment: 'negative',
-        sentimentScore: -0.95,
-        language: 'Hindi',
-        emotion: 'anger',
-        priority: 'critical',
-        priorityReason: 'Critical customer complaint in Delhi requiring immediate brand safety team intervention.',
-        aiClassification: 'GENUINE',
-        aiConfidence: 0.96,
-        aiReason: 'Authentic customer complaint in Devanagari Hindi script.',
-        location: { city: 'Delhi', state: 'Delhi', country: 'India', sourcePlatform: 'Facebook' },
-        hashtags: ['#DelhiComplaints', `#${brand.name.replace(/\s+/g, '')}`],
-        isDemo: true,
-        dataSource: 'demo',
-      },
-      {
-        content: `Win $10,000 cash prize now! Click here to claim instant discount coupons for ${brand.name}!! http://bit.ly/spamlink`,
-        author: 'PromoBot99',
-        source: 'news',
-        sentiment: 'neutral',
-        sentimentScore: 0.0,
-        language: 'English',
-        emotion: 'neutral',
-        priority: 'low',
-        priorityReason: 'Automated promotional clickbait spam.',
-        aiClassification: 'SPAM',
-        aiConfidence: 0.98,
-        aiReason: 'Automated referral spam detected with URL redirect link.',
-        location: { city: 'Mumbai', state: 'Maharashtra', country: 'India', sourcePlatform: 'Web' },
-        hashtags: ['#FreeGiveaway', '#Promo'],
-        isDemo: true,
-        dataSource: 'demo',
-      },
-      {
-        content: `${brand.name} is closing down all operations across India due to bankruptcy according to unverified blog posts! #FakeNews`,
-        author: 'ClickbaitExpress',
-        source: 'news',
-        sentiment: 'negative',
-        sentimentScore: -0.9,
-        language: 'English',
-        emotion: 'fear',
-        priority: 'high',
-        priorityReason: 'Unverified rumor regarding brand insolvency.',
-        aiClassification: 'POTENTIALLY_FAKE',
-        aiConfidence: 0.93,
-        aiReason: 'Suspicious sensationalized headline unsupported by official company press releases.',
-        location: { city: 'Mumbai', state: 'Maharashtra', country: 'India', sourcePlatform: 'News' },
-        hashtags: ['#FakeNews', `#${brand.name.replace(/\s+/g, '')}`],
-        isDemo: true,
-        dataSource: 'demo',
-      },
-      {
-        content: `${brand.name} expands AI research hub in Bengaluru with $50M investment. Official corporate press release verified.`,
-        author: 'TechCrunch India',
-        source: 'news',
-        sentiment: 'positive',
-        sentimentScore: 0.85,
-        language: 'English',
-        emotion: 'joy',
-        priority: 'low',
-        priorityReason: 'Verified corporate expansion announcement.',
-        aiClassification: 'GENUINE',
-        aiConfidence: 0.99,
-        aiReason: 'Verified publication source with press release cross-reference.',
-        location: { city: 'Bengaluru', state: 'Karnataka', country: 'India', sourcePlatform: 'News' },
-        hashtags: ['#TechNews', '#Expansion', `#${brand.name.replace(/\s+/g, '')}`],
-        isDemo: true,
-        dataSource: 'demo',
-      },
-      {
-        content: `${brand.name} is the worst brand ever! Don't buy anything! ${brand.name} is fake! ${brand.name} scammed me!`,
-        author: 'UnknownUser123',
-        source: 'google_reviews',
-        sentiment: 'negative',
-        sentimentScore: -0.9,
-        language: 'English',
-        emotion: 'anger',
-        priority: 'medium',
-        priorityReason: 'Coordinated negative review pattern.',
-        aiClassification: 'POTENTIALLY_FAKE',
-        aiConfidence: 0.91,
-        aiReason: 'Repeated keyword stuffing pattern typical of coordinated bot campaigns.',
-        location: { city: 'Delhi', state: 'Delhi', country: 'India', sourcePlatform: 'Google Reviews' },
-        hashtags: [`#${brand.name.replace(/\s+/g, '')}`],
-        isDemo: true,
-        dataSource: 'demo',
-      },
-      {
-        content: `Checking out the new store location for ${brand.name} in Bengaluru! Excellent interior design and helpful staff. #Bengaluru #Retail`,
-        author: 'Rohan Mehta',
-        source: 'instagram',
-        sentiment: 'positive',
-        sentimentScore: 0.88,
-        language: 'English',
-        emotion: 'joy',
-        priority: 'low',
-        priorityReason: 'Positive brand opening mention.',
-        aiClassification: 'GENUINE',
-        aiConfidence: 0.94,
-        aiReason: 'Legitimate store visit review with location photos.',
-        location: { city: 'Bengaluru', state: 'Karnataka', country: 'India', sourcePlatform: 'Instagram' },
-        hashtags: ['#Bengaluru', '#Retail', `#${brand.name.replace(/\s+/g, '')}`],
-        isDemo: true,
-        dataSource: 'demo',
-      }
-    ];
-
-    const createdMentions = [];
-    for (const sample of demoSamples) {
-      const doc = await BrandMentionRepository.create({
-        ...sample,
-        brand: brandId,
-        publishedAt: new Date(),
-        aiAnalysis: {
-          keyThemes: ['Product Quality', 'Customer Experience'],
-          emotionalTone: sample.emotion,
-          suggestedAction: sample.sentiment === 'negative' ? 'Contact customer directly to resolve issue' : 'Acknowledge feedback with thank-you message',
-          explanation: sample.aiReason,
-          suggestedReplies: {
-            hindiReply: `नमस्ते! ${brand.name} के संबंध में आपकी प्रतिक्रिया के लिए धन्यवाद।`,
-            englishReply: `Thank you for sharing your feedback regarding ${brand.name}!`,
-            friendlyReply: `Thanks so much for the love! We appreciate your support for ${brand.name}!`,
-            professionalReply: `Dear customer, thank you for contacting ${brand.name}. Our support team is actively addressing your feedback.`
-          }
-        }
-      });
-      createdMentions.push(doc);
-    }
-
-    res.status(201).json({
-      success: true,
-      message: `Seeded ${createdMentions.length} realistic demo mentions for ${brand.name}`,
-      data: createdMentions,
-    });
-  } catch (error) {
-    next(error);
-  }
+export const seedDemoMentions = async (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    code: 'DEMO_SEEDING_DISABLED',
+    message: 'Sample/demo conversation seeding is disabled. Connect a supported data source or import first-party CSV feedback instead.',
+  });
 };
 
 // @desc    Get priority classified mentions
@@ -791,14 +398,17 @@ export const getPriorityMentions = async (req, res, next) => {
     const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
-    const filter = { brand: brandId, isDeleted: false };
+    const filter = buildRealMentionFilter({ brand: brandId });
     if (priority) {
       filter.priority = priority.toLowerCase();
     }
 
-    const mentions = await BrandMentionRepository.find(filter)
+    const mentions = await BrandMentionRepository.model
+      .find(filter)
       .populate('brand', 'name')
-      .sort({ publishedAt: -1 });
+      .sort({ publishedAt: -1 })
+      .limit(100)
+      .lean();
 
     const priorityWeight = { critical: 4, high: 3, medium: 2, low: 1 };
     mentions.sort((a, b) => (priorityWeight[b.priority || 'low'] || 1) - (priorityWeight[a.priority || 'low'] || 1));
@@ -820,7 +430,7 @@ export const getSpamFakeMentions = async (req, res, next) => {
     const brand = await BrandRepository.findOneForUser(req.user, { _id: brandId });
     if (!brand) return res.status(404).json({ success: false, message: 'Brand not found' });
 
-    const filter = { brand: brandId, isDeleted: false };
+    const filter = buildRealMentionFilter({ brand: brandId });
     if (classification) {
       filter.$or = [
         { aiClassification: classification },
@@ -833,9 +443,12 @@ export const getSpamFakeMentions = async (req, res, next) => {
       ];
     }
 
-    const mentions = await BrandMentionRepository.find(filter)
+    const mentions = await BrandMentionRepository.model
+      .find(filter)
       .populate('brand', 'name')
-      .sort({ publishedAt: -1 });
+      .sort({ publishedAt: -1 })
+      .limit(100)
+      .lean();
 
     res.json({ success: true, count: mentions.length, data: mentions });
   } catch (error) {
@@ -1162,17 +775,15 @@ export const dispatchReply = async (req, res, next) => {
     const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
-    let finalStatus = 'FAILED';
+    let finalStatus = 'DRAFT';
     let errorMsg = '';
-    const isDemo = mention.isDemo || !isPlatformConnected;
 
     if (isPlatformConnected) {
-      // If platform API was connected and succeeded
       finalStatus = 'SENT';
     } else {
-      // Platform not connected -> Demo mode / simulated
-      finalStatus = 'SIMULATED';
-      errorMsg = 'Demo Mode - reply simulated successfully.';
+      // Do not simulate sending external replies when no platform publishing connector is configured
+      finalStatus = 'DRAFT';
+      errorMsg = 'External platform publishing API is not connected. Reply saved as draft for manual response.';
     }
 
     let responseDoc;
@@ -1182,9 +793,9 @@ export const dispatchReply = async (req, res, next) => {
         responseDoc.content = content;
         responseDoc.finalResponse = content;
         responseDoc.status = finalStatus;
-        responseDoc.mode = isDemo ? 'DEMO' : 'LIVE';
-        responseDoc.isDemo = isDemo;
-        responseDoc.sentAt = (finalStatus === 'SENT' || finalStatus === 'SIMULATED') ? new Date() : null;
+        responseDoc.mode = 'LIVE';
+        responseDoc.isDemo = false;
+        responseDoc.sentAt = finalStatus === 'SENT' ? new Date() : null;
         responseDoc.error = errorMsg;
         await responseDoc.save();
       }
@@ -1200,9 +811,9 @@ export const dispatchReply = async (req, res, next) => {
         aiGeneratedResponse: aiGeneratedResponse || content,
         finalResponse: content,
         status: finalStatus,
-        mode: isDemo ? 'DEMO' : 'LIVE',
-        isDemo,
-        sentAt: (finalStatus === 'SENT' || finalStatus === 'SIMULATED') ? new Date() : null,
+        mode: 'LIVE',
+        isDemo: false,
+        sentAt: finalStatus === 'SENT' ? new Date() : null,
         error: errorMsg,
       });
     }
@@ -1236,12 +847,19 @@ export const dispatchReply = async (req, res, next) => {
       }
     }
 
+    if (!isPlatformConnected) {
+      return res.status(400).json({
+        success: false,
+        code: 'PLATFORM_NOT_CONNECTED',
+        message: 'External platform publishing is unavailable because this social/review channel is not connected. Your reply was saved as a draft.',
+        data: responseDoc,
+      });
+    }
+
     res.status(201).json({
       success: true,
-      message: finalStatus === 'SIMULATED'
-        ? 'Demo Mode - reply simulated successfully.'
-        : (finalStatus === 'SENT' ? 'Reply posted successfully!' : 'Reply failed to dispatch to external platform API.'),
-      data: responseDoc
+      message: 'Reply dispatched successfully.',
+      data: responseDoc,
     });
   } catch (error) {
     next(error);
@@ -1357,13 +975,10 @@ export const retryResponse = async (req, res, next) => {
     const brand = await BrandRepository.findOneForUser(req.user, { _id: responseDoc.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
-    responseDoc.status = 'SIMULATED';
-    responseDoc.mode = 'DEMO';
-    responseDoc.isDemo = true;
-    responseDoc.sentAt = new Date();
-    res.json({
-      success: true,
-      message: 'Demo Mode - reply simulated successfully upon retry.',
+    return res.status(400).json({
+      success: false,
+      code: 'PLATFORM_NOT_CONNECTED',
+      message: 'External reply dispatch requires a connected platform integration. Use the draft response to reply directly on the source platform.',
       data: responseDoc,
     });
   } catch (error) {
@@ -1371,7 +986,7 @@ export const retryResponse = async (req, res, next) => {
   }
 };
 
-// @desc    Submit a Report Case for a mention (Spam, Fake Review, Fake News, Harassment, etc.)
+// @desc    Submit a Report Case for a mention (Internal Case Tracking)
 // @route   POST /api/mentions/:id/report
 // @access  Private
 export const createReportCase = async (req, res, next) => {
@@ -1391,12 +1006,11 @@ export const createReportCase = async (req, res, next) => {
       user: req.user._id,
       reason,
       notes,
-      status: mention.isDemo ? 'SIMULATED' : 'OPEN',
-      mode: mention.isDemo ? 'DEMO' : 'LIVE',
-      isDemo: mention.isDemo,
+      status: 'OPEN',
+      mode: 'LIVE',
+      isDemo: false,
     });
 
-    // Dispatch n8n event
     if (process.env.N8N_WEBHOOK_URL) {
       dispatchWebhook(process.env.N8N_WEBHOOK_URL, {
         event: 'report.created',
@@ -1410,9 +1024,7 @@ export const createReportCase = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: mention.isDemo 
-        ? 'Demo Report Created: Internal platform report recorded successfully.'
-        : 'Report case submitted successfully for review.',
+      message: 'Internal report case recorded for investigation.',
       data: reportCase
     });
   } catch (error) {
@@ -1420,12 +1032,12 @@ export const createReportCase = async (req, res, next) => {
   }
 };
 
-// @desc    Restrict mention content (Simulated or Real platform)
+// @desc    Record an internal workspace visibility restriction
 // @route   POST /api/mentions/:id/restrict
 // @access  Private
 export const createRestrictionRecord = async (req, res, next) => {
   const { id } = req.params;
-  const { actionType = 'RESTRICT_CONTENT', isPlatformConnected = false } = req.body;
+  const { actionType = 'INTERNAL_BLOCK' } = req.body;
 
   try {
     const mention = await BrandMentionRepository.findById(id);
@@ -1434,20 +1046,16 @@ export const createRestrictionRecord = async (req, res, next) => {
     const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
     if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
 
-    const isDemo = mention.isDemo || !isPlatformConnected;
-    const status = isPlatformConnected ? 'ACTIVE' : 'SIMULATED';
-    const message = isPlatformConnected
-      ? 'Content successfully restricted via connected platform API.'
-      : 'Demo restriction recorded. External platform API is not configured.';
+    const message = 'Internal workspace restriction recorded (external platform moderation requires direct platform permissions).';
 
     const restriction = await RestrictionRecord.create({
       brand: brand._id,
       mention: mention._id,
       user: req.user._id,
       actionType,
-      status,
-      mode: isDemo ? 'DEMO' : 'LIVE',
-      isDemo,
+      status: 'ACTIVE',
+      mode: 'LIVE',
+      isDemo: false,
       message,
     });
 
@@ -1506,6 +1114,116 @@ export const clearDemoData = async (req, res, next) => {
       success: true,
       message: `Cleared ${deletedMentions.deletedCount || 0} demo records for ${brand.name}. Live data remains untouched.`,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Edit a manual/user-submitted mention and refresh AI metadata safely
+// @route   PUT /api/mentions/:id
+// @access  Private
+export const updateMention = async (req, res, next) => {
+  const { id } = req.params;
+  const { content, author, url, source } = req.body || {};
+
+  try {
+    const mention = await BrandMentionRepository.findById(id);
+    if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
+
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
+    if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
+
+    if (!['custom', 'manual', 'web', 'twitter', 'reddit', 'x', 'facebook', 'instagram'].includes(mention.source)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only manual or editable user-logged mentions can be modified directly.',
+      });
+    }
+
+    if (url !== undefined && url !== '' && !isSafeExternalUrl(String(url))) {
+      return res.status(400).json({ success: false, message: 'Invalid or blocked source URL.' });
+    }
+
+    if (content !== undefined) {
+      const trimmed = String(content).trim();
+      if (trimmed.length < 3) {
+        return res.status(400).json({ success: false, message: 'Mention content must be at least 3 characters.' });
+      }
+      mention.content = trimmed;
+    }
+    if (author !== undefined) mention.author = String(author).trim() || 'Anonymous';
+    if (url !== undefined) mention.url = String(url).trim();
+    if (source !== undefined && ['web', 'reddit', 'twitter', 'custom', 'manual', 'x'].includes(source)) {
+      mention.source = source;
+    }
+    mention.updatedBy = req.user._id;
+    await mention.save();
+    await invalidateBrandBriefingCache(brand._id);
+
+    res.json({ success: true, data: mention });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Re-run Gemini sentiment, threat, and spam analysis on an eligible mention
+// @route   POST /api/mentions/:id/retry-analysis
+// @access  Private
+export const retryMentionAnalysis = async (req, res, next) => {
+  const { id } = req.params;
+  try {
+    const mention = await BrandMentionRepository.findById(id);
+    if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
+
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
+    if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
+
+    if (mention.source === 'google_reviews') {
+      return res.status(403).json({ success: false, message: 'Google Maps review text cannot be processed by AI.' });
+    }
+
+    const analysis = await analyzeRegionalContent(mention.content);
+    const threatInfo = await analyzeMentionThreats(mention.content, analysis.sentiment);
+    const spamInfo = await analyzeSpamAndPriority(mention.content, analysis.sentiment);
+
+    mention.sentiment = analysis.sentiment;
+    mention.sentimentScore = analysis.sentimentScore;
+    mention.language = analysis.language;
+    mention.confidence = analysis.confidence;
+    mention.emotion = analysis.emotion;
+    mention.summary = analysis.summary;
+    mention.aiAnalysis = analysis.aiAnalysis;
+    mention.priority = threatInfo.priority;
+    mention.priorityReason = threatInfo.explanation || '';
+    mention.aiClassification = spamInfo.aiClassification;
+    mention.aiConfidence = spamInfo.aiConfidence;
+    mention.aiReason = spamInfo.aiReason;
+    mention.analysisStatus = 'completed';
+    mention.analysisError = '';
+    await mention.save();
+    await invalidateBrandBriefingCache(brand._id);
+
+    res.json({ success: true, data: mention });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Soft-delete a mention cleanly scoped to the tenant
+// @route   DELETE /api/mentions/:id
+// @access  Private
+export const deleteMention = async (req, res, next) => {
+  const { id } = req.params;
+  try {
+    const mention = await BrandMentionRepository.findById(id);
+    if (!mention) return res.status(404).json({ success: false, message: 'Mention not found' });
+
+    const brand = await BrandRepository.findOneForUser(req.user, { _id: mention.brand });
+    if (!brand) return res.status(403).json({ success: false, message: 'Not authorized' });
+
+    await BrandMentionRepository.model.updateOne({ _id: mention._id }, { $set: { isDeleted: true } });
+    await invalidateBrandBriefingCache(brand._id);
+    res.json({ success: true, message: 'Mention deleted cleanly.' });
   } catch (error) {
     next(error);
   }

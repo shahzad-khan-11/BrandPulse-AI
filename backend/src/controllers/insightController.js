@@ -2,12 +2,13 @@ import BrandRepository from '../repositories/BrandRepository.js';
 import BrandMentionRepository from '../repositories/BrandMentionRepository.js';
 import AIInsight from '../models/AIInsight.js';
 import { calculateBrandInsights } from '../services/insightService.js';
+import { buildRealMentionFilter } from '../utils/mentionQueryFilter.js';
 import logger from '../config/logger.js';
 
 /**
- * Retrieves cached AI Insights and recommendations.
+ * Retrieves cached AI Insights and recommendations from real monitored mentions only.
  * Scoped properly to the active user organization context.
- * 
+ *
  * @desc    Get AI Insights and recommendations
  * @route   GET /api/insights/brand/:brandId
  * @access  Private
@@ -23,21 +24,36 @@ export const getBrandInsights = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
-    // Retrieve existing saved insights from MongoDB
-    let insights = await AIInsight.findOne({ brand: brandId }).sort({ createdAt: -1 });
+    const [realMentions, totalLegacyDemo, existingInsights] = await Promise.all([
+      BrandMentionRepository.model
+        .find(buildRealMentionFilter({ brand: brandId }))
+        .select('_id content sentiment language priority location.city location.state aiAnalysis.keyThemes publishedAt')
+        .sort({ publishedAt: -1 })
+        .lean(),
+      BrandMentionRepository.count({
+        brand: brandId,
+        $or: [{ isDemo: true }, { dataSource: 'demo' }, { url: /^https?:\/\/example\.com\//i }],
+      }),
+      AIInsight.findOne({ brand: brandId }).sort({ createdAt: -1 }).lean(),
+    ]);
 
-    // If no insights exist, or forceRefresh is true, calculate fresh ones
-    if (!insights || forceRefresh) {
-      logger.info(`[Insight Controller] AI Insights cache miss or refresh requested for brand: ${brand.name} (${brandId})`);
-      const mentions = await BrandMentionRepository.find({ brand: brandId, isDeleted: false });
-      
-      // Calculate new insights (calculateBrandInsights will write to MongoDB)
-      insights = await calculateBrandInsights(brandId, mentions, forceRefresh);
+    let insights = existingInsights;
+
+    // Regenerate when missing, forced, or when real mentions exist while legacy demo contamination exists
+    if (!insights || forceRefresh || (realMentions.length === 0 && insights.brandHealthScore > 0)) {
+      logger.info(`[Insight Controller] Recomputing real-data AI insights for brand: ${brand.name} (${brandId})`);
+      insights = await calculateBrandInsights(brandId, realMentions, true);
     }
 
+    const payload = insights?.toObject ? insights.toObject() : insights;
     res.json({
       success: true,
-      data: insights,
+      data: {
+        ...payload,
+        insufficientData: realMentions.length === 0,
+        sampleSize: realMentions.length,
+        legacyDemoExcludedCount: totalLegacyDemo,
+      },
     });
   } catch (error) {
     next(error);

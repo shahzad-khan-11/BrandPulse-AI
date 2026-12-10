@@ -5,6 +5,7 @@ import morgan from 'morgan';
 import logger from './config/logger.js';
 import errorHandler from './middleware/errorHandler.js';
 import limiter from './middleware/rateLimiter.js';
+import { compressionMiddleware } from './middleware/compression.js';
 import { requireDatabase } from './middleware/checkDbConnection.js';
 import { setupSwagger } from './config/swagger.js';
 import { healthCheck } from './database/index.js';
@@ -30,6 +31,10 @@ import settingsRoutes from './routes/settingsRoutes.js';
 import newsRoutes from './routes/newsRoutes.js';
 import contactRoutes from './routes/contactRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
+import reviewRoutes from './routes/reviewRoutes.js';
+import socialRoutes from './routes/socialRoutes.js';
+import competitorRoutes from './routes/competitorRoutes.js';
+import actionCenterRoutes from './routes/actionCenterRoutes.js';
 
 const app = express();
 
@@ -42,18 +47,31 @@ app.use(helmet({
 }));
 
 // CORS Configuration
+const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS origin not allowed: ${origin}`));
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
   })
 );
 
-// Body Parsers
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Body Parsers & Response Compression
+app.use(compressionMiddleware);
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // Serve uploaded files statically
 app.use('/uploads', express.static('./uploads'));
@@ -99,6 +117,10 @@ app.use('/api/executive-reports', executiveReportRoutes);
 app.use('/api/assistant', assistantRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/news', newsRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/social', socialRoutes);
+app.use('/api/competitors', competitorRoutes);
+app.use('/api/actions', actionCenterRoutes);
 app.use('/api/contact', contactRoutes);
 app.use('/api/public', publicRoutes);
 

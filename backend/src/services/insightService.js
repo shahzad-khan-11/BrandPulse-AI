@@ -1,8 +1,12 @@
+import crypto from 'crypto';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import logger from '../config/logger.js';
 import AIInsight from '../models/AIInsight.js';
 import BrandRepository from '../repositories/BrandRepository.js';
 import { geminiQueue } from '../utils/geminiQueue.js';
+
+const INSIGHT_MODEL_ID = 'gemini-3.1-flash-lite';
+const insightFingerprintCache = new Map();
 
 let genAI = null;
 
@@ -19,44 +23,94 @@ const getGenAIClient = () => {
 
 export const generateInsightFallback = (mentions, brandContext = {}) => {
   const total = mentions.length;
-  const negative = mentions.filter(m => m.sentiment === 'negative').length;
-  const positive = mentions.filter(m => m.sentiment === 'positive').length;
-  
-  const targetCity = brandContext.targetCity || 'Patna';
-  const targetRegion = brandContext.targetRegion || 'East India';
+  const negative = mentions.filter((m) => m.sentiment === 'negative').length;
+  const positive = mentions.filter((m) => m.sentiment === 'positive').length;
+  const neutral = total - negative - positive;
 
-  let brandHealthScore = 100;
-  if (total > 0) {
-    brandHealthScore = Math.round(((positive + (total - negative - positive) * 0.5) / total) * 100);
+  const targetCity = brandContext.targetCity && brandContext.targetCity !== 'Unknown'
+    ? brandContext.targetCity
+    : null;
+
+  if (total === 0) {
+    return {
+      brandHealthScore: 0,
+      insufficientData: true,
+      brandHealthSummary: `Insufficient monitored data for ${brandContext.name || 'this brand'}. Sync news or import customer feedback to generate insights.`,
+      customerSatisfactionTrend: 'Insufficient Data',
+      positiveVsNegativeTrend: '0 positive vs 0 negative real mentions.',
+      emergingIssues: [],
+      mostDiscussedTopics: [],
+      mostAffectedLocations: [],
+      topComplaintCategories: [],
+      reputationRiskSummary: 'Insufficient Data — no real mentions collected yet.',
+      recommendations: [],
+      generatedAt: new Date(),
+    };
   }
+
+  const brandHealthScore = Math.max(
+    0,
+    Math.min(100, Math.round(((positive * 100 + neutral * 55 + negative * 10) / total)))
+  );
+
+  const locSet = new Set();
+  const topicCounts = {};
+  mentions.forEach((m) => {
+    if (m.location?.city && m.location.city !== 'Unknown') {
+      locSet.add(`${m.location.city}${m.location.state && m.location.state !== 'Unknown' ? `, ${m.location.state}` : ''}`);
+    }
+    const theme = Array.isArray(m.aiAnalysis?.keyThemes) ? m.aiAnalysis.keyThemes[0] : null;
+    if (theme && !/^fallback/i.test(theme)) {
+      topicCounts[theme] = (topicCounts[theme] || 0) + 1;
+    }
+  });
+
+  const topTopics = Object.entries(topicCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([t]) => t);
 
   return {
     brandHealthScore,
-    brandHealthSummary: `The brand has a health score of ${brandHealthScore}% based on ${total} reviews.`,
-    customerSatisfactionTrend: negative > positive ? 'Declining due to customer complaints.' : 'Improving or stable.',
-    positiveVsNegativeTrend: `${positive} positive vs ${negative} negative mentions.`,
-    emergingIssues: negative > 0 ? [
-      JSON.stringify({
-        title: 'Regional service delay',
-        mentionCount: negative,
-        priority: 'high',
-        summary: `Customers in ${targetCity} are reporting shipping and service delays.`
-      })
-    ] : [],
-    mostDiscussedTopics: ['Local brand campaign', 'Regional language support'],
-    mostAffectedLocations: [`${targetCity}, India`],
-    topComplaintCategories: negative > 0 ? ['Translation clarity'] : [],
-    reputationRiskSummary: negative > 0 ? 'Localized complaints pose small reputation risk.' : 'Low risk.',
-    recommendations: [
-      {
-        title: `Localized Branding Campaign in ${targetCity}`,
-        description: `Adapt brand messaging to reflect local culture and regional language preferences in ${targetCity}.`,
-        priority: 'high',
-        reason: `Strong local user base in ${targetCity} responds positively to localized communication.`,
-        suggestedAction: `Launch a local festive marketing campaign and sponsor upcoming regional cultural events.`
-      }
-    ],
-    generatedAt: new Date()
+    insufficientData: false,
+    brandHealthSummary: `${brandContext.name || 'This brand'} has an empirical score of ${brandHealthScore}/100 across ${total} real monitored mention(s).`,
+    customerSatisfactionTrend:
+      negative > positive
+        ? `Negative sentiment (${negative}) outweighs positive (${positive}) in collected items.`
+        : positive > negative
+        ? `Positive sentiment (${positive}) leads negative (${negative}) in collected items.`
+        : `Balanced sentiment across ${total} collected mention(s).`,
+    positiveVsNegativeTrend: `${positive} positive vs ${negative} negative real mentions (${neutral} neutral).`,
+    emergingIssues:
+      negative > 0
+        ? [
+            JSON.stringify({
+              title: 'Negative Feedback Cluster',
+              mentionCount: negative,
+              priority: negative >= 3 ? 'high' : 'medium',
+              summary: `${negative} negative real mention(s) detected${targetCity ? ` (brand location: ${targetCity})` : ''}.`,
+            }),
+          ]
+        : [],
+    mostDiscussedTopics: topTopics,
+    mostAffectedLocations: Array.from(locSet).slice(0, 5),
+    topComplaintCategories: [],
+    reputationRiskSummary:
+      negative > 0
+        ? `${negative} negative real mention(s) require manual review.`
+        : 'No negative mentions detected in the analyzed sample.',
+    recommendations: negative > 0
+      ? [
+          {
+            title: 'Investigate Negative Mentions',
+            description: `Review the ${negative} negative real mention(s) collected for ${brandContext.name || 'this brand'} and trace root causes.`,
+            priority: negative >= 3 ? 'high' : 'medium',
+            reason: `${negative} out of ${total} real mentions carried negative sentiment.`,
+            suggestedAction: 'Open Priority Queue to inspect supporting URLs and log follow-up actions.',
+          },
+        ]
+      : [],
+    generatedAt: new Date(),
   };
 };
 
@@ -69,12 +123,21 @@ export const generateInsightFallback = (mentions, brandContext = {}) => {
  * @returns {Promise<object>} The generated AIInsight document
  */
 export const calculateBrandInsights = async (brandId, mentions, forceRefresh = false) => {
+  const safeMentions = Array.isArray(mentions) ? mentions : [];
+  const latestId = safeMentions[0]?._id ? String(safeMentions[0]._id) : 'none';
+  const fingerprint = crypto
+    .createHash('sha1')
+    .update(`${String(brandId)}|${INSIGHT_MODEL_ID}|${safeMentions.length}|${latestId}`)
+    .digest('hex');
+
   if (!forceRefresh) {
-    const cached = await AIInsight.findOne({ brand: brandId }).sort({ createdAt: -1 });
+    const cached = await AIInsight.findOne({ brand: brandId }).sort({ createdAt: -1 }).lean();
     if (cached) {
+      const sameData = insightFingerprintCache.get(String(brandId)) === fingerprint;
       const diffMs = Date.now() - new Date(cached.generatedAt).getTime();
       const diffHrs = diffMs / (1000 * 60 * 60);
-      if (diffHrs < 1.0) {
+      if (sameData || diffHrs < 1.0) {
+        insightFingerprintCache.set(String(brandId), fingerprint);
         logger.info(`Returning cached AI insights for brand ${brandId}`);
         return cached;
       }
@@ -85,11 +148,25 @@ export const calculateBrandInsights = async (brandId, mentions, forceRefresh = f
 
   const brand = await BrandRepository.findOne({ _id: brandId });
   const brandContext = brand ? {
-    targetCity: brand.city || 'Patna',
-    targetState: brand.state || 'Bihar',
-    targetRegion: brand.region || 'East India',
+    targetCity: brand.city || 'Unknown',
+    targetState: brand.state || 'Unknown',
+    targetRegion: brand.region || 'Unknown',
     name: brand.name
   } : {};
+
+  if (!mentions || mentions.length === 0) {
+    const emptyInsights = generateInsightFallback([], brandContext);
+    const updatedEmpty = await AIInsight.findOneAndUpdate(
+      { brand: brandId },
+      {
+        brand: brandId,
+        ...emptyInsights,
+        generatedAt: new Date(),
+      },
+      { upsert: true, new: true }
+    );
+    return updatedEmpty;
+  }
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'PLACEHOLDER' || apiKey.startsWith('your_')) {
@@ -115,22 +192,23 @@ export const calculateBrandInsights = async (brandId, mentions, forceRefresh = f
       },
       { upsert: true, new: true }
     );
-    return updatedInsight;
+    insightFingerprintCache.set(String(brandId), fingerprint);
+  return updatedInsight;
   }
 
-  // Map minimal dataset for prompt limit hygiene
-  const mentionsData = mentions.map(m => ({
-    content: m.content,
-    sentiment: m.sentiment,
-    language: m.language,
-    priority: m.priority || 'low',
-    location: m.location ? `${m.location.city}, ${m.location.state} (${m.location.region})` : 'Unknown'
+  // Map minimal dataset for prompt limit & token hygiene (max 30 items, truncated text, compact JSON)
+  const mentionsData = safeMentions.slice(0, 30).map((m) => ({
+    c: String(m.content || '').slice(0, 220),
+    s: m.sentiment,
+    l: m.language,
+    p: m.priority || 'low',
+    loc: m.location?.city && m.location.city !== 'Unknown' ? `${m.location.city}, ${m.location.state}` : 'Unknown',
   }));
 
   const client = getGenAIClient();
-  
+
   const model = client.getGenerativeModel({
-    model: 'gemini-3.1-flash-lite',
+    model: INSIGHT_MODEL_ID,
     generationConfig: {
       responseMimeType: 'application/json',
     },
@@ -141,10 +219,10 @@ export const calculateBrandInsights = async (brandId, mentions, forceRefresh = f
     Analyze the following brand mentions data and target location context to generate structured regional insights and branding recommendations.
     
     Target Location Context:
-    ${JSON.stringify(brandContext, null, 2)}
+    ${JSON.stringify(brandContext)}
     
-    Brand Mentions Data:
-    ${JSON.stringify(mentionsData.slice(0, 50), null, 2)}
+    Brand Mentions Data (c=content, s=sentiment, l=language, p=priority, loc=location):
+    ${JSON.stringify(mentionsData)}
     
     You MUST formulate branding recommendations tailored specifically to the regional context of the brand.
     Recommendations MUST consider:
@@ -200,25 +278,32 @@ export const calculateBrandInsights = async (brandId, mentions, forceRefresh = f
     });
   });
 
+  const fallbackCalc = generateInsightFallback(mentions, brandContext);
   // Update or save new insights entry
   const updatedInsight = await AIInsight.findOneAndUpdate(
     { brand: brandId },
     {
       brand: brandId,
-      brandHealthScore: insights.brandHealthScore || 70,
-      brandHealthSummary: insights.brandHealthSummary || 'Stable operations.',
-      customerSatisfactionTrend: insights.customerSatisfactionTrend || 'Steady brand interest.',
-      positiveVsNegativeTrend: insights.positiveVsNegativeTrend || 'Equitable positive and negative reviews.',
+      brandHealthScore:
+        typeof insights.brandHealthScore === 'number'
+          ? insights.brandHealthScore
+          : fallbackCalc.brandHealthScore,
+      brandHealthSummary: insights.brandHealthSummary || fallbackCalc.brandHealthSummary,
+      customerSatisfactionTrend:
+        insights.customerSatisfactionTrend || fallbackCalc.customerSatisfactionTrend,
+      positiveVsNegativeTrend:
+        insights.positiveVsNegativeTrend || fallbackCalc.positiveVsNegativeTrend,
       emergingIssues: formattedEmergingIssues,
       mostDiscussedTopics: insights.mostDiscussedTopics || [],
       mostAffectedLocations: insights.mostAffectedLocations || [],
       topComplaintCategories: insights.topComplaintCategories || [],
-      reputationRiskSummary: insights.reputationRiskSummary || 'Low active threats.',
+      reputationRiskSummary: insights.reputationRiskSummary || fallbackCalc.reputationRiskSummary,
       recommendations: insights.recommendations || [],
       generatedAt: new Date()
     },
     { upsert: true, new: true }
   );
 
+  insightFingerprintCache.set(String(brandId), fingerprint);
   return updatedInsight;
 };

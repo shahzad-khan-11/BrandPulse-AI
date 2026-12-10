@@ -7,15 +7,20 @@ class UserRepository extends BaseRepository {
   }
 
   /**
-   * Find a user by email, optionally including the password
+   * Find a user by email, optionally including the password and populating references
    * 
    * @param {string} email User email address
    * @param {boolean} includePassword If true, selects the password field
+   * @param {string} populate Optional Mongoose populate path
    */
-  async findByEmail(email, includePassword = false) {
-    let query = this.model.findOne({ email });
+  async findByEmail(email, includePassword = false, populate = '') {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    let query = this.model.findOne({ email: normalizedEmail });
     if (includePassword) {
       query = query.select('+password');
+    }
+    if (populate) {
+      query = query.populate(populate);
     }
     return query.exec();
   }

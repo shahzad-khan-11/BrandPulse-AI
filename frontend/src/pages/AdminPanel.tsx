@@ -1,15 +1,27 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
-import { 
-  Users, 
-  Database, 
-  History, 
-  Heart,
-  Trash2
-} from 'lucide-react';
+import { Users, Database, History, Heart, Trash2, CheckCircle2 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  PageHeader,
+  SkeletonTable,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  useToast,
+} from '../components/ui';
 
-interface User {
+interface UserRecord {
   _id: string;
   name: string;
   email: string;
@@ -26,73 +38,82 @@ interface WorkflowLog {
   createdAt: string;
 }
 
+interface HealthSummary {
+  status?: string;
+  collections?: number;
+  objects?: number;
+}
+
 const AdminPanel: React.FC = () => {
+  const { success: toastSuccess, error: toastError } = useToast();
+
   const [activeSubTab, setActiveSubTab] = useState<'users' | 'health' | 'workflows'>('users');
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<UserRecord[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowLog[]>([]);
-  const [health, setHealth] = useState<any>(null);
-  
+  const [health, setHealth] = useState<HealthSummary | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [backingUp, setBackingUp] = useState(false);
   const [backupResult, setBackupResult] = useState<string>('');
+  const [suspendTarget, setSuspendTarget] = useState<UserRecord | null>(null);
+  const [suspending, setSuspending] = useState(false);
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.get('/users');
-      if (res.data.success) {
-        setUsers(res.data.data);
-      }
-    } catch (err) {
-      console.error('Failed to load users:', err);
+      if (res.data.success) setUsers(res.data.data || []);
+    } catch {
+      toastError('Failed to load users');
     } finally {
       setLoading(false);
     }
-  };
+  }, [toastError]);
 
-  const fetchWorkflows = async () => {
+  const fetchWorkflows = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.get('/workflows/logs');
-      if (res.data.success) {
-        setWorkflows(res.data.data);
-      }
-    } catch (err) {
-      console.error('Failed to load workflow logs:', err);
+      if (res.data.success) setWorkflows(res.data.data || []);
+    } catch {
+      toastError('Failed to load workflow logs');
     } finally {
       setLoading(false);
     }
-  };
+  }, [toastError]);
 
-  const fetchHealth = async () => {
+  const fetchHealth = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.get('/admin/health');
-      if (res.data.success) {
-        setHealth(res.data.database);
-      }
-    } catch (err) {
-      console.error('Failed to load health metrics:', err);
+      if (res.data.success) setHealth(res.data.database || null);
+    } catch {
+      toastError('Failed to load system health');
     } finally {
       setLoading(false);
     }
-  };
+  }, [toastError]);
 
   useEffect(() => {
     if (activeSubTab === 'users') fetchUsers();
     if (activeSubTab === 'workflows') fetchWorkflows();
     if (activeSubTab === 'health') fetchHealth();
-  }, [activeSubTab]);
+  }, [activeSubTab, fetchUsers, fetchWorkflows, fetchHealth]);
 
-  const handleDeleteUser = async (id: string) => {
-    if (!window.confirm('Are you sure you want to suspend this team member?')) return;
+  const handleConfirmSuspend = async () => {
+    if (!suspendTarget) return;
+    setSuspending(true);
     try {
-      const res = await api.delete(`/users/${id}`);
+      const res = await api.delete(`/users/${suspendTarget._id}`);
       if (res.data.success) {
+        toastSuccess('Member removed', `${suspendTarget.name} has been removed from the organization.`);
+        setSuspendTarget(null);
         fetchUsers();
       }
-    } catch (err) {
-      console.error('Failed to delete user:', err);
+    } catch {
+      toastError('Action failed', 'Could not suspend this team member.');
+    } finally {
+      setSuspending(false);
     }
   };
 
@@ -102,195 +123,207 @@ const AdminPanel: React.FC = () => {
     try {
       const res = await api.post('/admin/backup');
       if (res.data.success) {
-        setBackupResult(`Export successfully written. Models exported: ${res.data.data.collectionsCount}`);
+        const msg = `Snapshot ready (${res.data.collectionsCount} collections · ${res.data.timestamp})`;
+        setBackupResult(msg);
+        toastSuccess('Database snapshot created', msg);
       }
-    } catch (err) {
-      console.error('Backup failed:', err);
-      setBackupResult('Structure backup failed.');
+    } catch {
+      toastError('Backup failed', 'Could not create database snapshot.');
     } finally {
       setBackingUp(false);
     }
   };
 
-  const subTabs = [
-    { id: 'users', name: 'Team Users', icon: Users },
-    { id: 'health', name: 'System Health', icon: Heart },
-    { id: 'workflows', name: 'Workflow Logs', icon: History },
-  ] as const;
-
   return (
-    <div className="space-y-6 animate-fade-in text-[#171A2B]">
-      
-      {/* Sub Tabs Selection */}
-      <div className="flex border-b border-[#E8EAF2] gap-6">
-        {subTabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveSubTab(tab.id)}
-              className={`flex items-center gap-2 pb-4 font-bold text-sm border-b-2 transition-all cursor-pointer ${
-                isActive 
-                  ? 'border-[#6D4AFF] text-[#6D4AFF]' 
-                  : 'border-transparent text-[#687087] hover:text-[#171A2B]'
-              }`}
-            >
-              <Icon className="h-4.5 w-4.5" />
-              {tab.name}
-            </button>
-          );
-        })}
-      </div>
+    <div className="space-y-6 text-[#111827]">
+      <PageHeader
+        title="Admin Panel"
+        description="Manage organization members, inspect database health, and audit workflow runs."
+        badge={
+          <Badge variant="purple" dot>
+            {users.length} members
+          </Badge>
+        }
+      />
+
+      <Tabs
+        value={activeSubTab}
+        onValueChange={(v) => setActiveSubTab(v as 'users' | 'health' | 'workflows')}
+        variant="segmented"
+      >
+        <TabsList>
+          <TabsTrigger value="users" icon={<Users className="h-3.5 w-3.5" />}>
+            Team Members
+          </TabsTrigger>
+          <TabsTrigger value="health" icon={<Heart className="h-3.5 w-3.5" />}>
+            System Health
+          </TabsTrigger>
+          <TabsTrigger value="workflows" icon={<History className="h-3.5 w-3.5" />}>
+            Workflow Logs
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {loading ? (
-        <div className="h-48 flex items-center justify-center">
-          <div className="animate-spin h-8 w-8 border-4 border-[#6D4AFF] border-t-transparent rounded-full" />
+        <SkeletonTable rows={5} />
+      ) : activeSubTab === 'users' ? (
+        <TableContainer>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell>Member</TableHeaderCell>
+                <TableHeaderCell>Email</TableHeaderCell>
+                <TableHeaderCell>Role</TableHeaderCell>
+                <TableHeaderCell>Status</TableHeaderCell>
+                <TableHeaderCell align="right">Actions</TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {users.map((u) => (
+                <TableRow key={u._id}>
+                  <TableCell className="font-semibold text-[#111827]">{u.name}</TableCell>
+                  <TableCell className="text-[#64748B]">{u.email}</TableCell>
+                  <TableCell>
+                    <Badge variant={u.role === 'admin' ? 'purple' : 'muted'} size="sm">
+                      {u.role}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="positive" size="sm" dot>
+                      Active
+                    </Badge>
+                  </TableCell>
+                  <TableCell align="right">
+                    {u.role !== 'admin' ? (
+                      <Button
+                        variant="danger"
+                        size="xs"
+                        leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                        onClick={() => setSuspendTarget(u)}
+                      >
+                        Remove
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-[#64748B]">Protected</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      ) : activeSubTab === 'health' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <Card padding="lg" className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-[#CCFBF1] text-[#0D9488] flex items-center justify-center">
+                  <Database className="h-4.5 w-4.5" />
+                </div>
+                <h3 className="font-display text-base font-bold text-[#111827]">
+                  MongoDB Atlas Status
+                </h3>
+              </div>
+              <Badge variant="positive" dot>
+                {health?.status || 'Connected'}
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0]">
+                <span className="text-[#64748B] block">Collections</span>
+                <strong className="font-display text-xl text-[#111827] tabular-nums">
+                  {health?.collections ?? '—'}
+                </strong>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0]">
+                <span className="text-[#64748B] block">Documents</span>
+                <strong className="font-display text-xl text-[#111827] tabular-nums">
+                  {health?.objects ?? '—'}
+                </strong>
+              </div>
+            </div>
+          </Card>
+
+          <Card padding="lg" className="space-y-4">
+            <h3 className="font-display text-base font-bold text-[#111827]">
+              Manual Backup Snapshot
+            </h3>
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Generate an on-demand JSON verification snapshot across active organization collections.
+            </p>
+            <Button
+              variant="primary"
+              size="md"
+              loading={backingUp}
+              leftIcon={<Database className="h-4 w-4" />}
+              onClick={handleBackup}
+            >
+              Create Snapshot
+            </Button>
+            {backupResult && (
+              <div className="rounded-xl bg-[#CCFBF1]/45 border border-[#CCFBF1] px-3.5 py-2.5 text-xs font-semibold text-[#0F766E] flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{backupResult}</span>
+              </div>
+            )}
+          </Card>
         </div>
       ) : (
-        <>
-          {/* User Tab list */}
-          {activeSubTab === 'users' && (
-            <div className="glass-panel overflow-hidden transition-colors">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[600px]">
-                  <thead>
-                    <tr className="bg-[#F8F9FC] border-b border-[#E8EAF2] text-[#687087] text-[10px] font-bold uppercase tracking-wider">
-                      <th className="p-4">Name</th>
-                      <th className="p-4">Email</th>
-                      <th className="p-4">Role</th>
-                      <th className="p-4">Status</th>
-                      <th className="p-4">Created At</th>
-                      <th className="p-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E8EAF2] text-xs">
-                    {users.map((u) => (
-                      <tr key={u._id} className="hover:bg-[#F8F9FC] text-[#171A2B] transition-colors">
-                        <td className="p-4 font-bold text-[#171A2B]">{u.name}</td>
-                        <td className="p-4 text-[#687087]">{u.email}</td>
-                        <td className="p-4 capitalize">{u.role}</td>
-                        <td className="p-4">
-                          <span className={`px-2 py-0.5 rounded-full text-xxs font-extrabold uppercase border ${
-                            u.isVerified ? 'bg-[#E8F8F0] text-[#16A36A] border-[#16A36A]/20' : 'bg-[#FFF8EB] text-[#C87D0A] border-[#F4A62A]/25'
-                          }`}>
-                            {u.isVerified ? 'Verified' : 'Pending'}
-                          </span>
-                        </td>
-                        <td className="p-4 text-[#687087]">{new Date(u.createdAt).toLocaleDateString()}</td>
-                        <td className="p-4 text-right">
-                          <button
-                            onClick={() => handleDeleteUser(u._id)}
-                            className="p-2 text-[#EF476F] hover:bg-[#FFF0F3] rounded-lg transition-colors cursor-pointer"
-                            title="Suspend User"
-                          >
-                            <Trash2 className="h-4.5 w-4.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* System Health Tab */}
-          {activeSubTab === 'health' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              
-              {/* Probe Stats */}
-              <div className="glass-panel p-6 space-y-4">
-                <div className="flex justify-between items-center pb-3 border-b border-[#E8EAF2]">
-                  <h4 className="font-bold text-sm text-[#171A2B]">Database Node Status</h4>
-                  <span className={`px-3 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${
-                    health?.status === 'UP' ? 'bg-[#E8F8F0] border-[#16A36A]/20 text-[#16A36A]' : 'bg-[#FFF0F3] border-[#EF476F]/20 text-[#EF476F]'
-                  }`}>
-                    {health?.status || 'UNKNOWN'}
-                  </span>
-                </div>
-                <div className="space-y-3 text-xs pt-2">
-                  <div className="flex justify-between text-[#687087] border-b border-[#E8EAF2] pb-2">
-                    <span className="font-semibold">Mongoose ReadyState:</span> 
-                    <span className="text-[#171A2B] font-bold">{health?.readyState === 1 ? 'Connected (1)' : 'Offline'}</span>
-                  </div>
-                  <div className="flex justify-between text-[#687087]">
-                    <span className="font-semibold">Connection Host:</span> 
-                    <span className="text-[#6D4AFF] font-bold truncate max-w-[220px] bg-[#F8F9FC] px-2 py-0.5 rounded border border-[#E8EAF2]" title={health?.host}>
-                      {health?.host || 'localhost'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Maintenance Actions */}
-              <div className="glass-panel p-6 space-y-4">
-                <h4 className="font-bold text-sm text-[#171A2B]">Database Maintenance Operations</h4>
-                <p className="text-xxs text-[#687087] leading-relaxed">Trigger standard structural database collections metadata backup snapshots.</p>
-                <div className="pt-2">
-                  <button
-                    onClick={handleBackup}
-                    disabled={backingUp}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-bold text-xs transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                  >
-                    <Database className="h-4.5 w-4.5" />
-                    {backingUp ? 'Exporting...' : 'Export Schema Metadata'}
-                  </button>
-                  {backupResult && (
-                    <p className="text-xxs text-[#6D4AFF] font-bold mt-4 bg-[#F1EDFF] border border-[#6D4AFF]/15 p-2.5 rounded-xl animate-slide-up">
-                      {backupResult}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-            </div>
-          )}
-
-          {/* Workflows logs list */}
-          {activeSubTab === 'workflows' && (
-            <div className="glass-panel overflow-hidden transition-colors">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[600px]">
-                  <thead>
-                    <tr className="bg-[#F8F9FC] border-b border-[#E8EAF2] text-[#687087] text-[10px] font-bold uppercase tracking-wider">
-                      <th className="p-4">Workflow Type</th>
-                      <th className="p-4">Status</th>
-                      <th className="p-4">Error Log</th>
-                      <th className="p-4">Timestamp</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E8EAF2] text-xs">
-                    {workflows.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="p-8 text-center text-[#687087] font-bold">No recent workflow log runs logged.</td>
-                      </tr>
-                    ) : (
-                      workflows.map((wf) => (
-                        <tr key={wf._id} className="hover:bg-[#F8F9FC] text-[#171A2B] transition-colors">
-                          <td className="p-4 font-bold text-[#171A2B] capitalize">{wf.workflowType.replace(/_/g, ' ')}</td>
-                          <td className="p-4">
-                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${
-                              wf.status === 'completed' ? 'bg-[#E8F8F0] text-[#16A36A] border-[#16A36A]/20' :
-                              wf.status === 'failed' ? 'bg-[#FFF0F3] text-[#EF476F] border-[#EF476F]/20' :
-                              'bg-[#EAF2FF] text-[#4785F5] border-[#4785F5]/20'
-                            }`}>
-                              {wf.status}
-                            </span>
-                          </td>
-                          <td className="p-4 text-[#687087] font-mono text-[10px] truncate max-w-[220px]" title={wf.error}>{wf.error || 'None'}</td>
-                          <td className="p-4 text-[#687087]">{new Date(wf.createdAt).toLocaleString()}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </>
+        <TableContainer>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell>Workflow</TableHeaderCell>
+                <TableHeaderCell>Status</TableHeaderCell>
+                <TableHeaderCell>Notes</TableHeaderCell>
+                <TableHeaderCell>Timestamp</TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {workflows.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-center text-[#64748B] py-8">
+                    No workflow execution logs recorded yet.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                workflows.map((w) => (
+                  <TableRow key={w._id}>
+                    <TableCell className="font-semibold text-[#111827]">{w.workflowType}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={w.status === 'success' ? 'positive' : 'negative'}
+                        size="sm"
+                      >
+                        {w.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-[#64748B] max-w-md truncate">
+                      {w.error || 'Completed cleanly'}
+                    </TableCell>
+                    <TableCell className="text-xs text-[#64748B] whitespace-nowrap">
+                      {new Date(w.createdAt).toLocaleString()}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
 
+      <ConfirmDialog
+        open={Boolean(suspendTarget)}
+        onClose={() => !suspending && setSuspendTarget(null)}
+        onConfirm={handleConfirmSuspend}
+        variant="danger"
+        loading={suspending}
+        title={`Remove ${suspendTarget?.name || 'member'}?`}
+        description="This revokes workspace access for the selected user account."
+        confirmLabel="Remove Member"
+        cancelLabel="Cancel"
+      />
     </div>
   );
 };

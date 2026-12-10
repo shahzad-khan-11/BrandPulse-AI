@@ -9,11 +9,44 @@ const brandMentionSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    organization: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Organization',
+      default: null,
+      index: true,
+    },
     source: {
       type: String,
       required: true,
-      enum: ['twitter', 'reddit', 'news', 'web', 'custom', 'local_news', 'rss', 'regional_news', 'regional_blogs', 'google_reviews', 'youtube', 'x'],
+      enum: [
+        'twitter',
+        'reddit',
+        'news',
+        'web',
+        'custom',
+        'local_news',
+        'rss',
+        'regional_news',
+        'regional_blogs',
+        'google_reviews',
+        'google_business_profile',
+        'csv_import',
+        'youtube',
+        'facebook',
+        'instagram',
+        'x',
+      ],
       default: 'web',
+      index: true,
+    },
+    externalId: {
+      type: String,
+      default: '',
+      index: true,
+    },
+    dedupKey: {
+      type: String,
+      default: '',
       index: true,
     },
     content: {
@@ -37,6 +70,16 @@ const brandMentionSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
       index: true,
+    },
+    collectedAt: {
+      type: Date,
+      default: Date.now,
+    },
+    rating: {
+      type: Number,
+      min: 1,
+      max: 5,
+      default: null,
     },
     sentiment: {
       type: String,
@@ -64,7 +107,22 @@ const brandMentionSchema = new mongoose.Schema(
       type: String,
       default: 'neutral',
     },
+    complaintCategory: {
+      type: String,
+      default: '',
+      index: true,
+    },
     summary: {
+      type: String,
+      default: '',
+    },
+    analysisStatus: {
+      type: String,
+      enum: ['pending', 'completed', 'failed', 'skipped_policy'],
+      default: 'completed',
+      index: true,
+    },
+    analysisError: {
       type: String,
       default: '',
     },
@@ -73,12 +131,14 @@ const brandMentionSchema = new mongoose.Schema(
       emotionalTone: String,
       suggestedAction: String,
       explanation: String,
+      isMixedSentiment: { type: Boolean, default: false },
+      evidenceReferences: [String],
       suggestedReplies: {
         hindiReply: { type: String, default: '' },
         englishReply: { type: String, default: '' },
         friendlyReply: { type: String, default: '' },
-        professionalReply: { type: String, default: '' }
-      }
+        professionalReply: { type: String, default: '' },
+      },
     },
     priority: {
       type: String,
@@ -129,37 +189,24 @@ const brandMentionSchema = new mongoose.Schema(
       explanation: String,
     },
     location: {
-      city: {
-        type: String,
-        default: '',
-      },
-      state: {
-        type: String,
-        default: '',
-      },
-      region: {
-        type: String,
-        default: '',
-      },
-      tier: {
-        type: Number,
-        default: null,
-      },
-      country: {
-        type: String,
-        default: '',
-      },
-      latitude: {
-        type: Number,
-        default: 0.0,
-      },
-      longitude: {
-        type: Number,
-        default: 0.0,
-      },
-      sourcePlatform: {
-        type: String,
-        default: '',
+      city: { type: String, default: '' },
+      state: { type: String, default: '' },
+      region: { type: String, default: '' },
+      tier: { type: Number, default: null },
+      country: { type: String, default: '' },
+      latitude: { type: Number, default: 0.0 },
+      longitude: { type: Number, default: 0.0 },
+      sourcePlatform: { type: String, default: '' },
+    },
+    provenance: {
+      provider: { type: String, default: '' },
+      retentionPolicy: { type: String, default: 'standard' },
+      isEligibleForAi: { type: Boolean, default: true },
+      engagementMetrics: {
+        likes: { type: Number, default: null },
+        replies: { type: Number, default: null },
+        shares: { type: Number, default: null },
+        views: { type: Number, default: null },
       },
     },
     sourcePlatform: {
@@ -190,9 +237,12 @@ const brandMentionSchema = new mongoose.Schema(
 
 brandMentionSchema.plugin(softDeletePlugin);
 
-// Compound index for fast timeline queries
 brandMentionSchema.index({ brand: 1, publishedAt: -1 });
 brandMentionSchema.index({ brand: 1, sentiment: 1 });
+brandMentionSchema.index({ brand: 1, source: 1, publishedAt: -1 });
+brandMentionSchema.index({ brand: 1, dedupKey: 1 });
+brandMentionSchema.index({ brand: 1, isDeleted: 1, isDemo: 1, publishedAt: -1 });
+brandMentionSchema.index({ brand: 1, isDeleted: 1, sentiment: 1 });
 
 const BrandMention = mongoose.model('BrandMention', brandMentionSchema);
 export default BrandMention;

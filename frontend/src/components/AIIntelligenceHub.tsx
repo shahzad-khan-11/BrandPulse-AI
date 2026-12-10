@@ -1,8 +1,6 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
 import {
-  Sparkles,
   ShieldAlert,
   Flame,
   Activity,
@@ -11,12 +9,84 @@ import {
   MessageSquare,
   BarChart3,
 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  Modal,
+  SkeletonCard,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from './ui';
+import ActionCenterPanel from './ActionCenterPanel';
+
+interface ActionItem {
+  id: string;
+  title: string;
+  priority: string;
+  reason: string;
+  evidence: string;
+  recommendedAction: string;
+}
+
+interface ReputationRisk {
+  level: string;
+  riskScore: number | null;
+  topDriver: string;
+  insufficientData?: boolean;
+  breakdown?: {
+    negativeRatio: string;
+    criticalRatio: string;
+    fakeRatio: string;
+  };
+}
+
+interface ViralIssue {
+  id: string;
+  hashtag: string;
+  growth: string;
+  mentionsCount: number;
+  negativePercent: string;
+  topCity: string;
+}
+
+interface LocationStat {
+  city: string;
+  state: string;
+  healthScore: number;
+  riskScore: number;
+  total: number;
+  uniqueHashtags?: string[];
+}
+
+interface PriorityMention {
+  _id: string;
+  priority?: string;
+  content: string;
+}
+
+interface CustomerVoice {
+  mostPositive?: { content: string; author: string };
+  mostNegative?: { content: string; author: string };
+}
+
+interface CityMatrixRow {
+  city: string;
+  twitter: number;
+  instagram: number;
+  google_reviews: number;
+}
 
 interface AIIntelligenceHubProps {
   brandId: string;
   focusSection?: 'hub' | 'customer-voice' | 'location' | 'risk' | 'action-plan';
   onNavigateMentions?: (filter?: string) => void;
-  onOpenReplyComposer?: (mention: any) => void;
+  onOpenReplyComposer?: (mention: PriorityMention) => void;
 }
 
 const AIIntelligenceHub: React.FC<AIIntelligenceHubProps> = ({
@@ -25,40 +95,19 @@ const AIIntelligenceHub: React.FC<AIIntelligenceHubProps> = ({
   onNavigateMentions,
   onOpenReplyComposer,
 }) => {
-  const [actionPlan, setActionPlan] = useState<any[]>([]);
-  const [reputationRisk, setReputationRisk] = useState<any>(null);
-  const [viralIssues, setViralIssues] = useState<any[]>([]);
-  const [locationIntel, setLocationIntel] = useState<any[]>([]);
-  const [priorityQueue, setPriorityQueue] = useState<any[]>([]);
-  const [customerVoice, setCustomerVoice] = useState<any>(null);
-  const [cityMatrix, setCityMatrix] = useState<any[]>([]);
+  const [actionPlan, setActionPlan] = useState<ActionItem[]>([]);
+  const [reputationRisk, setReputationRisk] = useState<ReputationRisk | null>(null);
+  const [viralIssues, setViralIssues] = useState<ViralIssue[]>([]);
+  const [locationIntel, setLocationIntel] = useState<LocationStat[]>([]);
+  const [priorityQueue, setPriorityQueue] = useState<PriorityMention[]>([]);
+  const [customerVoice, setCustomerVoice] = useState<CustomerVoice | null>(null);
+  const [cityMatrix, setCityMatrix] = useState<CityMatrixRow[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Active modal / detail filter view states
-  const [selectedCityDetail, setSelectedCityDetail] = useState<any | null>(null);
+  const [selectedCityDetail, setSelectedCityDetail] = useState<LocationStat | null>(null);
 
-  useEffect(() => {
+  const fetchIntelligenceData = useCallback(async () => {
     if (!brandId) return;
-    fetchIntelligenceData();
-  }, [brandId]);
-
-  useEffect(() => {
-    if (loading || !focusSection || focusSection === 'hub') return;
-    const sectionMap: Record<string, string> = {
-      risk: 'hub-risk',
-      'action-plan': 'hub-action-plan',
-      location: 'hub-location',
-      'customer-voice': 'hub-customer-voice',
-    };
-    const targetId = sectionMap[focusSection];
-    if (!targetId) return;
-    const timer = window.setTimeout(() => {
-      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [loading, focusSection]);
-
-  const fetchIntelligenceData = async () => {
     setLoading(true);
     try {
       const [
@@ -91,407 +140,555 @@ const AIIntelligenceHub: React.FC<AIIntelligenceHubProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, [brandId]);
+
+  useEffect(() => {
+    fetchIntelligenceData();
+  }, [fetchIntelligenceData]);
+
+  useEffect(() => {
+    if (loading || !focusSection || focusSection === 'hub') return;
+    const sectionMap: Record<string, string> = {
+      risk: 'hub-risk',
+      'action-plan': 'hub-action-plan',
+      location: 'hub-location',
+      'customer-voice': 'hub-customer-voice',
+    };
+    const targetId = sectionMap[focusSection];
+    if (!targetId) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [loading, focusSection]);
 
   if (loading) {
     return (
-      <div className="p-8 text-center glass-panel animate-pulse">
-        <Sparkles className="h-8 w-8 text-[#6D4AFF] mx-auto animate-spin mb-3" />
-        <h4 className="font-bold text-sm text-[#687087]">Synthesizing AI Decision Intelligence...</h4>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <SkeletonCard />
+        <SkeletonCard />
       </div>
     );
   }
 
   return (
-    <div className="space-y-8 animate-fade-in">
-      
-      {/* TOP ROW: REPUTATION RISK RADAR & VIRAL ISSUE DETECTOR */}
+    <div className="space-y-6">
+      {/* Reputation Risk Radar & Viral Issue Detector */}
       <div
         id="hub-risk"
-        className={`grid grid-cols-1 lg:grid-cols-2 gap-6 rounded-3xl ${
-          focusSection === 'risk' ? 'ring-2 ring-[#6D4AFF]/25 p-1' : ''
+        className={`grid grid-cols-1 lg:grid-cols-2 gap-5 rounded-3xl ${
+          focusSection === 'risk' ? 'ring-2 ring-[#635BFF]/25 p-1' : ''
         }`}
       >
-        
-        {/* REPUTATION RISK RADAR */}
         {reputationRisk && (
-          <div className="glass-panel p-6 relative overflow-hidden">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="h-5 w-5 text-[#EF476F]" />
-                <h3 className="font-black text-sm uppercase tracking-wider text-[#171A2B]">
-                  Reputation Risk Radar
-                </h3>
+          <Card padding="lg" className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-[#FFE4E6] text-[#E11D48] flex items-center justify-center">
+                  <ShieldAlert className="h-4.5 w-4.5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-sm font-bold text-[#111827]">
+                    Reputation Risk Radar
+                  </h3>
+                  <p className="text-[11px] text-[#64748B]">Weighted exposure from negative &amp; flagged mentions</p>
+                </div>
               </div>
-              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest ${
-                reputationRisk.level === 'CRITICAL' ? 'bg-[#FFF0F3] text-[#EF476F] border border-[#EF476F]/25' :
-                reputationRisk.level === 'HIGH' ? 'bg-[#FFF8EB] text-[#C87D0A] border border-[#F4A62A]/25' :
-                'bg-[#E8F8F0] text-[#16A36A] border border-[#16A36A]/25'
-              }`}>
+              <Badge
+                variant={
+                  reputationRisk.level === 'CRITICAL'
+                    ? 'negative'
+                    : reputationRisk.level === 'HIGH'
+                    ? 'neutral'
+                    : 'positive'
+                }
+                size="sm"
+              >
                 {reputationRisk.level} RISK
-              </span>
+              </Badge>
             </div>
 
-            <div className="flex items-center gap-6 my-4">
-              <div className="text-4xl font-black tracking-tight text-[#171A2B] flex items-baseline gap-1">
-                <span>{reputationRisk.riskScore}</span>
-                <span className="text-xs text-[#687087] font-bold">/100</span>
+            <div className="flex items-center gap-5">
+              <div className="font-display text-4xl font-extrabold tracking-tight text-[#111827] flex items-baseline gap-1 tabular-nums">
+                {typeof reputationRisk.riskScore === 'number' ? (
+                  <>
+                    <span>{reputationRisk.riskScore}</span>
+                    <span className="text-xs text-[#64748B] font-semibold">/100</span>
+                  </>
+                ) : (
+                  <span className="text-lg font-bold text-[#64748B]">Insufficient Data</span>
+                )}
               </div>
 
-              <div className="flex-1 space-y-1.5">
-                <div className="w-full h-3 rounded-full bg-[#F1F3F9] overflow-hidden flex">
+              <div className="flex-1 space-y-2 min-w-0">
+                <div className="w-full h-2.5 rounded-full bg-[#F1F5F9] overflow-hidden">
                   <div
-                    style={{ width: `${reputationRisk.riskScore}%` }}
-                    className={`h-full transition-all duration-500 ${
-                      reputationRisk.riskScore > 75 ? 'bg-[#EF476F]' :
-                      reputationRisk.riskScore > 50 ? 'bg-[#F4A62A]' : 'bg-[#16A36A]'
+                    style={{
+                      width: `${Math.min(100, Math.max(0, reputationRisk.riskScore ?? 0))}%`,
+                    }}
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      (reputationRisk.riskScore ?? 0) > 75
+                        ? 'bg-[#E11D48]'
+                        : (reputationRisk.riskScore ?? 0) > 50
+                        ? 'bg-[#D97706]'
+                        : 'bg-[#0D9488]'
                     }`}
                   />
                 </div>
-                <p className="text-xxs text-[#687087] font-bold truncate">
-                  Top Risk Driver: <span className="text-[#171A2B]">{reputationRisk.topDriver}</span>
+                <p className="text-xs text-[#64748B] truncate">
+                  Primary driver: <strong className="text-[#111827]">{reputationRisk.topDriver}</strong>
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[#E8EAF2] text-center">
-              <div className="p-2 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2]">
-                <p className="text-[9px] font-bold uppercase text-[#687087]">Negative Ratio</p>
-                <p className="text-xs font-black text-[#EF476F] mt-0.5">{reputationRisk.breakdown?.negativeRatio}</p>
+            <div className="grid grid-cols-3 gap-2.5 pt-3 border-t border-[#E2E8F0] text-center">
+              <div className="p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0]">
+                <p className="text-[11px] font-medium text-[#64748B]">Negative Ratio</p>
+                <p className="text-sm font-bold text-[#E11D48] mt-0.5 tabular-nums">
+                  {reputationRisk.breakdown?.negativeRatio ?? '0%'}
+                </p>
               </div>
-              <div className="p-2 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2]">
-                <p className="text-[9px] font-bold uppercase text-[#687087]">Critical Ratio</p>
-                <p className="text-xs font-black text-[#C87D0A] mt-0.5">{reputationRisk.breakdown?.criticalRatio}</p>
+              <div className="p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0]">
+                <p className="text-[11px] font-medium text-[#64748B]">Critical Ratio</p>
+                <p className="text-sm font-bold text-[#D97706] mt-0.5 tabular-nums">
+                  {reputationRisk.breakdown?.criticalRatio ?? '0%'}
+                </p>
               </div>
-              <div className="p-2 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2]">
-                <p className="text-[9px] font-bold uppercase text-[#687087]">Spam/Fake</p>
-                <p className="text-xs font-black text-[#6D4AFF] mt-0.5">{reputationRisk.breakdown?.fakeRatio}</p>
+              <div className="p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0]">
+                <p className="text-[11px] font-medium text-[#64748B]">Spam / Fake</p>
+                <p className="text-sm font-bold text-[#635BFF] mt-0.5 tabular-nums">
+                  {reputationRisk.breakdown?.fakeRatio ?? '0%'}
+                </p>
               </div>
             </div>
-          </div>
+          </Card>
         )}
 
-        {/* VIRAL ISSUE DETECTOR */}
-        <div className="glass-panel p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <Flame className="h-5 w-5 text-[#F4A62A]" />
-              <h3 className="font-black text-sm uppercase tracking-wider text-[#171A2B]">
-                Viral Issue Detector
-              </h3>
+        {/* Viral Issue Detector */}
+        <Card padding="lg" className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-[#FFFBEB] text-[#D97706] flex items-center justify-center">
+                <Flame className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#111827]">
+                  Viral Issue Detector
+                </h3>
+                <p className="text-[11px] text-[#64748B]">Rapidly growing complaint clusters</p>
+              </div>
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#687087]">
-              Rapid Growth Monitor
-            </span>
+            <Badge variant="muted" size="sm">
+              {viralIssues.length} active
+            </Badge>
           </div>
 
           {viralIssues.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[#687087] font-bold">
-              No viral negative spikes detected in the active dataset.
+            <div className="py-10 text-center text-xs text-[#64748B]">
+              No sudden negative spikes detected in the active dataset.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {viralIssues.map((v) => (
-                <div key={v.id} className="p-3.5 rounded-2xl bg-[#FFF0F3] border border-[#EF476F]/20 flex items-center justify-between">
-                  <div>
+                <div
+                  key={v.id}
+                  className="p-3.5 rounded-2xl bg-[#FFE4E6]/45 border border-[#FFE4E6] flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-black text-[#EF476F]">{v.hashtag}</span>
-                      <span className="px-2 py-0.5 rounded text-[9px] font-black bg-white text-[#EF476F] border border-[#EF476F]/20">
-                        {v.growth}
+                      <span className="font-mono text-xs font-bold text-[#E11D48] truncate">
+                        {v.hashtag}
                       </span>
+                      <Badge variant="negative" size="sm">
+                        {v.growth}
+                      </Badge>
                     </div>
-                    <p className="text-[10px] text-[#687087] font-semibold mt-1">
-                      {v.mentionsCount} Mentions • {v.negativePercent} • Top City: <strong className="text-[#171A2B]">{v.topCity}</strong>
+                    <p className="text-xs text-[#64748B] mt-1">
+                      {v.mentionsCount} mentions · {v.negativePercent} negative ·{' '}
+                      <strong className="text-[#111827]">{v.topCity}</strong>
                     </p>
                   </div>
 
-                  <button
-                    onClick={() => onNavigateMentions && onNavigateMentions(v.hashtag)}
-                    className="px-3 py-1.5 rounded-xl bg-[#EF476F] hover:bg-[#DB375E] text-white font-extrabold text-xxs uppercase tracking-wider transition-all cursor-pointer"
-                  >
-                    View Issue
-                  </button>
+                  {onNavigateMentions && (
+                    <Button
+                      variant="danger"
+                      size="xs"
+                      onClick={() => onNavigateMentions(v.hashtag)}
+                    >
+                      Inspect
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>
           )}
-        </div>
-
+        </Card>
       </div>
 
-      {/* AI ACTION PLAN */}
-      <div
+      {/* AI Action Plan */}
+      <Card
         id="hub-action-plan"
-        className={`glass-panel p-6 ${
-          focusSection === 'action-plan' ? 'ring-2 ring-[#6D4AFF]/25' : ''
+        padding="lg"
+        className={`space-y-4 ${
+          focusSection === 'action-plan' ? 'ring-2 ring-[#635BFF]/25' : ''
         }`}
       >
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-2">
-            <Zap className="h-5 w-5 text-[#6D4AFF]" />
-            <h3 className="font-black text-sm uppercase tracking-wider text-[#171A2B]">
-              AI Action Plan (Data-Driven Recommendations)
-            </h3>
-          </div>
-          <span className="text-xxs font-bold text-[#687087] uppercase tracking-widest">
-            {actionPlan.length} Recommended Actions
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {actionPlan.map((act) => (
-            <div key={act.id} className="p-4 rounded-2xl bg-[#F8F9FC] border border-[#E8EAF2] flex flex-col justify-between space-y-3">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
-                    act.priority === 'CRITICAL' ? 'bg-[#FFF0F3] text-[#EF476F] border border-[#EF476F]/25' :
-                    act.priority === 'HIGH' ? 'bg-[#FFF8EB] text-[#C87D0A] border border-[#F4A62A]/25' :
-                    'bg-[#F1EDFF] text-[#6D4AFF] border border-[#6D4AFF]/20'
-                  }`}>
-                    {act.priority}
-                  </span>
-                  <span className="text-[10px] font-bold text-[#687087]">ID: {act.id}</span>
-                </div>
-
-                <h4 className="font-extrabold text-xs text-[#171A2B]">{act.title}</h4>
-                <p className="text-xxs text-[#4B5565] mt-1 leading-relaxed">{act.reason}</p>
-                
-                <div className="mt-2.5 p-2 rounded-xl bg-white border border-[#E8EAF2] text-xxs text-[#171A2B] italic">
-                  "{act.evidence}"
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-[#E8EAF2] flex items-center justify-between gap-2">
-                <span className="text-[9px] font-extrabold text-[#6D4AFF] uppercase tracking-wider">
-                  Action: {act.recommendedAction.substring(0, 35)}...
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => onNavigateMentions && onNavigateMentions(act.title)}
-                    className="px-2.5 py-1 rounded-lg bg-[#6D4AFF] hover:bg-[#5835EB] text-white text-xxs font-bold transition-all cursor-pointer"
-                  >
-                    View Mentions
-                  </button>
-                </div>
-              </div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-[#EDE9FE] text-[#635BFF] flex items-center justify-center">
+              <Zap className="h-4.5 w-4.5" />
             </div>
-          ))}
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#111827]">AI Action Plan</h3>
+              <p className="text-[11px] text-[#64748B]">Prioritized responses based on real conversation evidence</p>
+            </div>
+          </div>
+          <Badge variant="purple" size="sm">
+            {actionPlan.length} items
+          </Badge>
         </div>
-      </div>
 
-      {/* INDIA LOCATION INTELLIGENCE & CITY MATRIX */}
+        {actionPlan.length === 0 ? (
+          <div className="py-8 text-center text-xs text-[#64748B]">
+            No urgent actions queued right now.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {actionPlan.map((act) => (
+              <div
+                key={act.id}
+                className="p-4 rounded-2xl bg-[#F7F8FC] border border-[#E2E8F0] flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge
+                      variant={
+                        act.priority === 'CRITICAL'
+                          ? 'negative'
+                          : act.priority === 'HIGH'
+                          ? 'neutral'
+                          : 'purple'
+                      }
+                      size="sm"
+                    >
+                      {act.priority}
+                    </Badge>
+                    <span className="text-[11px] font-mono text-[#64748B]">{act.id}</span>
+                  </div>
+                  <h4 className="font-display text-sm font-bold text-[#111827]">{act.title}</h4>
+                  <p className="text-xs text-[#64748B] leading-relaxed">{act.reason}</p>
+                  {act.evidence && (
+                    <div className="p-2.5 rounded-xl bg-white border border-[#E2E8F0] text-xs text-[#111827] italic">
+                      &ldquo;{act.evidence}&rdquo;
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-2.5 border-t border-[#E2E8F0] flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#635BFF] truncate">
+                    {act.recommendedAction}
+                  </span>
+                  {onNavigateMentions && (
+                    <Button
+                      variant="primary"
+                      size="xs"
+                      onClick={() => onNavigateMentions(act.title)}
+                    >
+                      View Mentions
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* Persistent Issue Triage & Action Workflow */}
+      <ActionCenterPanel brandId={brandId} />
+
+      {/* Location Intelligence & City Matrix */}
       <div
         id="hub-location"
-        className={`grid grid-cols-1 lg:grid-cols-3 gap-6 rounded-3xl ${
-          focusSection === 'location' ? 'ring-2 ring-[#6D4AFF]/25 p-1' : ''
+        className={`grid grid-cols-1 lg:grid-cols-3 gap-5 rounded-3xl ${
+          focusSection === 'location' ? 'ring-2 ring-[#635BFF]/25 p-1' : ''
         }`}
       >
-        
-        {/* INDIA LOCATION INTELLIGENCE */}
-        <div className="lg:col-span-2 glass-panel p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <MapPin className="h-5 w-5 text-[#6D4AFF]" />
-              <h3 className="font-black text-sm uppercase tracking-wider text-[#171A2B]">
-                India Location Intelligence (Brand Impact by City)
-              </h3>
-            </div>
-            <span className="text-xxs font-bold text-[#687087] uppercase tracking-widest">
-              Click City to Drill Down
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-            {locationIntel.map((loc) => (
-              <div
-                key={loc.city}
-                onClick={() => setSelectedCityDetail(loc)}
-                className="p-4 rounded-2xl bg-[#F8F9FC] border border-[#E8EAF2] hover:border-[#6D4AFF]/45 cursor-pointer transition-all hover:bg-white"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <h4 className="font-black text-xs text-[#171A2B]">{loc.city}</h4>
-                  <span className="text-[9px] text-[#687087] uppercase font-bold">{loc.state}</span>
-                </div>
-
-                <div className="space-y-1.5 text-xxs font-bold">
-                  <div className="flex justify-between text-[#16A36A]">
-                    <span>Health Index:</span>
-                    <span>{loc.healthScore}%</span>
-                  </div>
-                  <div className="flex justify-between text-[#EF476F]">
-                    <span>Reputation Risk:</span>
-                    <span>{loc.riskScore}%</span>
-                  </div>
-                </div>
-
-                <div className="mt-3 pt-2 border-t border-[#E8EAF2] text-[9px] text-[#687087] font-bold flex justify-between">
-                  <span>{loc.total} Mentions</span>
-                  <span className="text-[#6D4AFF]">Inspect →</span>
-                </div>
+        <Card padding="lg" className="lg:col-span-2 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center">
+                <MapPin className="h-4.5 w-4.5" />
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* PLATFORM X CITY MATRIX */}
-        <div className="glass-panel p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <BarChart3 className="h-5 w-5 text-[#6D4AFF]" />
-              <h3 className="font-black text-sm uppercase tracking-wider text-[#171A2B]">
-                City × Platform Matrix
-              </h3>
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#111827]">
+                  Location Intelligence
+                </h3>
+                <p className="text-[11px] text-[#64748B]">Click a city card to inspect regional health and hashtags</p>
+              </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xxs border-collapse">
-              <thead>
-                <tr className="border-b border-[#E8EAF2] text-[#687087] font-bold uppercase">
-                  <th className="py-2 px-1">City</th>
-                  <th className="py-2 px-1">Twitter</th>
-                  <th className="py-2 px-1">Insta</th>
-                  <th className="py-2 px-1">Reviews</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E8EAF2] font-mono">
-                {cityMatrix.map((row) => (
-                  <tr key={row.city} className="hover:bg-[#F8F9FC]">
-                    <td className="py-2 px-1 font-sans font-bold text-[#171A2B]">{row.city}</td>
-                    <td className={`py-2 px-1 font-black ${row.twitter >= 70 ? 'text-[#16A36A]' : 'text-[#C87D0A]'}`}>{row.twitter}%</td>
-                    <td className={`py-2 px-1 font-black ${row.instagram >= 70 ? 'text-[#16A36A]' : 'text-[#C87D0A]'}`}>{row.instagram}%</td>
-                    <td className={`py-2 px-1 font-black ${row.google_reviews >= 70 ? 'text-[#16A36A]' : 'text-[#C87D0A]'}`}>{row.google_reviews}%</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          {locationIntel.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#64748B]">
+              No city-tagged mentions collected yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+              {locationIntel.map((loc) => (
+                <button
+                  key={loc.city}
+                  type="button"
+                  onClick={() => setSelectedCityDetail(loc)}
+                  className="text-left p-3.5 rounded-2xl bg-[#F7F8FC] border border-[#E2E8F0] hover:border-[#635BFF]/45 hover:bg-white transition-all cursor-pointer space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <h4 className="font-display font-bold text-xs text-[#111827] truncate">
+                      {loc.city}
+                    </h4>
+                    <span className="text-[10px] text-[#64748B] font-medium truncate">
+                      {loc.state}
+                    </span>
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    <div className="flex justify-between font-semibold text-[#0D9488]">
+                      <span>Health</span>
+                      <span className="tabular-nums">{loc.healthScore}%</span>
+                    </div>
+                    <div className="flex justify-between font-semibold text-[#E11D48]">
+                      <span>Risk</span>
+                      <span className="tabular-nums">{loc.riskScore}%</span>
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-[#E2E8F0] text-[11px] text-[#64748B] font-medium flex justify-between">
+                    <span>{loc.total} mentions</span>
+                    <span className="text-[#635BFF] font-semibold">Inspect →</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
 
+        <Card padding="lg" className="space-y-4">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-[#EDE9FE] text-[#635BFF] flex items-center justify-center">
+              <BarChart3 className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#111827]">
+                City × Channel Matrix
+              </h3>
+              <p className="text-[11px] text-[#64748B]">Positive share per channel bucket</p>
+            </div>
+          </div>
+
+          <TableContainer>
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>City</TableHeaderCell>
+                  <TableHeaderCell align="right">Twitter</TableHeaderCell>
+                  <TableHeaderCell align="right">Insta</TableHeaderCell>
+                  <TableHeaderCell align="right">Reviews</TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {cityMatrix.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center text-[#64748B]">
+                      No matrix data yet
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  cityMatrix.map((row) => (
+                    <TableRow key={row.city}>
+                      <TableCell className="font-semibold text-[#111827]">{row.city}</TableCell>
+                      <TableCell
+                        align="right"
+                        className={`font-bold tabular-nums ${
+                          row.twitter >= 70 ? 'text-[#0D9488]' : 'text-[#D97706]'
+                        }`}
+                      >
+                        {row.twitter}%
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        className={`font-bold tabular-nums ${
+                          row.instagram >= 70 ? 'text-[#0D9488]' : 'text-[#D97706]'
+                        }`}
+                      >
+                        {row.instagram}%
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        className={`font-bold tabular-nums ${
+                          row.google_reviews >= 70 ? 'text-[#0D9488]' : 'text-[#D97706]'
+                        }`}
+                      >
+                        {row.google_reviews}%
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Card>
       </div>
 
-      {/* SMART PRIORITY QUEUE & CUSTOMER VOICE */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* SMART PRIORITY QUEUE */}
-        <div className="glass-panel p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <Activity className="h-5 w-5 text-[#EF476F]" />
-              <h3 className="font-black text-sm uppercase tracking-wider text-[#171A2B]">
-                Top Actions Required (Smart Priority Queue)
-              </h3>
+      {/* Priority Queue & Customer Voice */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <Card padding="lg" className="space-y-4">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-[#FFE4E6] text-[#E11D48] flex items-center justify-center">
+              <Activity className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#111827]">Priority Queue</h3>
+              <p className="text-[11px] text-[#64748B]">Conversations needing fastest response</p>
             </div>
           </div>
 
-          <div className="space-y-3">
-            {priorityQueue.map((m, idx) => (
-              <div key={m._id} className="p-3.5 rounded-2xl bg-[#F8F9FC] border border-[#E8EAF2] flex items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-black text-[#687087]">#{idx + 1}</span>
-                    <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
-                      m.priority === 'critical' ? 'bg-[#FFF0F3] text-[#EF476F]' : 'bg-[#FFF8EB] text-[#C87D0A]'
-                    }`}>
-                      {m.priority || 'high'}
-                    </span>
-                    <span className="text-xxs font-bold text-[#687087]">@{m.author}</span>
-                  </div>
-                  <p className="text-xs text-[#171A2B] font-medium truncate">{m.content}</p>
-                </div>
-
-                <button
-                  onClick={() => onOpenReplyComposer && onOpenReplyComposer(m)}
-                  className="px-3 py-1.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5835EB] text-white font-extrabold text-xxs uppercase tracking-wider transition-all shrink-0 cursor-pointer"
+          {priorityQueue.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#64748B]">
+              All caught up — no high-priority items pending.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {priorityQueue.map((m, idx) => (
+                <div
+                  key={m._id}
+                  className="p-3.5 rounded-2xl bg-[#F7F8FC] border border-[#E2E8F0] flex items-center justify-between gap-3"
                 >
-                  Reply
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-[#64748B] tabular-nums">
+                        #{idx + 1}
+                      </span>
+                      <Badge
+                        variant={m.priority === 'critical' ? 'negative' : 'neutral'}
+                        size="sm"
+                      >
+                        {m.priority || 'medium'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-[#111827] font-medium truncate">{m.content}</p>
+                  </div>
 
-        {/* CUSTOMER VOICE HIGHLIGHTS */}
+                  {onOpenReplyComposer && (
+                    <Button
+                      variant="primary"
+                      size="xs"
+                      onClick={() => onOpenReplyComposer(m)}
+                    >
+                      Reply
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
         {customerVoice && (
-          <div
+          <Card
             id="hub-customer-voice"
-            className={`glass-panel p-6 ${
-              focusSection === 'customer-voice' ? 'ring-2 ring-[#6D4AFF]/25' : ''
+            padding="lg"
+            className={`space-y-4 ${
+              focusSection === 'customer-voice' ? 'ring-2 ring-[#635BFF]/25' : ''
             }`}
           >
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="h-5 w-5 text-[#6D4AFF]" />
-                <h3 className="font-black text-sm uppercase tracking-wider text-[#171A2B]">
-                  Customer Voice (Representative Mentions)
-                </h3>
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-[#EDE9FE] text-[#635BFF] flex items-center justify-center">
+                <MessageSquare className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#111827]">Customer Voice</h3>
+                <p className="text-[11px] text-[#64748B]">Representative highlights from recent mentions</p>
               </div>
             </div>
 
             <div className="space-y-3">
               {customerVoice.mostPositive && (
-                <div className="p-3.5 rounded-2xl bg-[#E8F8F0] border border-[#16A36A]/20">
-                  <span className="text-[9px] font-black text-[#16A36A] uppercase tracking-widest block mb-1">Most Positive Review</span>
-                  <p className="text-xs text-[#171A2B] italic">"{customerVoice.mostPositive.content}"</p>
-                  <p className="text-[10px] text-[#687087] font-bold mt-1">— @{customerVoice.mostPositive.author}</p>
+                <div className="p-3.5 rounded-2xl bg-[#CCFBF1]/45 border border-[#CCFBF1] space-y-1">
+                  <Badge variant="positive" size="sm">
+                    Top Positive Mention
+                  </Badge>
+                  <p className="text-xs text-[#111827] leading-relaxed italic">
+                    &ldquo;{customerVoice.mostPositive.content}&rdquo;
+                  </p>
+                  <p className="text-[11px] text-[#64748B] font-semibold">
+                    — @{customerVoice.mostPositive.author}
+                  </p>
                 </div>
               )}
 
               {customerVoice.mostNegative && (
-                <div className="p-3.5 rounded-2xl bg-[#FFF0F3] border border-[#EF476F]/20">
-                  <span className="text-[9px] font-black text-[#EF476F] uppercase tracking-widest block mb-1">Most Critical Feedback</span>
-                  <p className="text-xs text-[#171A2B] italic">"{customerVoice.mostNegative.content}"</p>
-                  <p className="text-[10px] text-[#687087] font-bold mt-1">— @{customerVoice.mostNegative.author}</p>
+                <div className="p-3.5 rounded-2xl bg-[#FFE4E6]/45 border border-[#FFE4E6] space-y-1">
+                  <Badge variant="negative" size="sm">
+                    Top Critical Mention
+                  </Badge>
+                  <p className="text-xs text-[#111827] leading-relaxed italic">
+                    &ldquo;{customerVoice.mostNegative.content}&rdquo;
+                  </p>
+                  <p className="text-[11px] text-[#64748B] font-semibold">
+                    — @{customerVoice.mostNegative.author}
+                  </p>
                 </div>
               )}
             </div>
-          </div>
+          </Card>
         )}
-
       </div>
 
-      {/* CITY DETAIL DRILL DOWN MODAL */}
-      {selectedCityDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171A2B]/35 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-lg bg-white border border-[#E8EAF2] rounded-2xl p-6 space-y-4 shadow-xl">
-            <div className="flex justify-between items-center pb-3 border-b border-[#E8EAF2]">
-              <h3 className="text-lg font-black text-[#171A2B]">{selectedCityDetail.city} Intelligence Breakdown</h3>
-              <button onClick={() => setSelectedCityDetail(null)} className="text-[#687087] hover:text-[#171A2B] font-black text-sm cursor-pointer">✕</button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2]">
-                <p className="text-[10px] font-bold text-[#687087]">Health Index</p>
-                <p className="text-base font-black text-[#16A36A]">{selectedCityDetail.healthScore}%</p>
+      {/* City Drill-down Modal */}
+      <Modal
+        open={Boolean(selectedCityDetail)}
+        onClose={() => setSelectedCityDetail(null)}
+        title={selectedCityDetail ? `${selectedCityDetail.city} Breakdown` : 'City Breakdown'}
+        subtitle={selectedCityDetail?.state}
+        icon={<MapPin className="h-4.5 w-4.5" />}
+        size="md"
+      >
+        {selectedCityDetail && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0]">
+                <p className="text-xs font-medium text-[#64748B]">Health Index</p>
+                <p className="font-display text-2xl font-bold text-[#0D9488] mt-1 tabular-nums">
+                  {selectedCityDetail.healthScore}%
+                </p>
               </div>
-              <div className="p-3 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2]">
-                <p className="text-[10px] font-bold text-[#687087]">Reputation Risk</p>
-                <p className="text-base font-black text-[#EF476F]">{selectedCityDetail.riskScore}%</p>
-              </div>
-            </div>
-
-            <div>
-              <p className="text-xs font-extrabold text-[#171A2B] mb-2">Trending Regional Hashtags:</p>
-              <div className="flex flex-wrap gap-1.5">
-                {selectedCityDetail.uniqueHashtags?.map((h: string) => (
-                  <span key={h} className="px-2 py-1 rounded bg-[#F1EDFF] text-[#6D4AFF] text-xxs font-mono font-bold border border-[#6D4AFF]/15">
-                    {h}
-                  </span>
-                ))}
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] border border-[#E2E8F0]">
+                <p className="text-xs font-medium text-[#64748B]">Reputation Risk</p>
+                <p className="font-display text-2xl font-bold text-[#E11D48] mt-1 tabular-nums">
+                  {selectedCityDetail.riskScore}%
+                </p>
               </div>
             </div>
 
-            <button
-              onClick={() => setSelectedCityDetail(null)}
-              className="w-full py-2.5 rounded-xl bg-[#F8F9FC] border border-[#E8EAF2] text-[#171A2B] text-xs font-extrabold hover:bg-[#F1EDFF] transition-all cursor-pointer"
-            >
-              Close Breakdown
-            </button>
+            {selectedCityDetail.uniqueHashtags && selectedCityDetail.uniqueHashtags.length > 0 && (
+              <div>
+                <p className="text-xs font-bold text-[#111827] mb-2">Trending Regional Hashtags</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedCityDetail.uniqueHashtags.map((h) => (
+                    <Badge key={h} variant="purple" size="sm">
+                      {h}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 flex justify-end">
+              <Button variant="secondary" size="sm" onClick={() => setSelectedCityDetail(null)}>
+                Close
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
-
+        )}
+      </Modal>
     </div>
   );
 };

@@ -32,20 +32,20 @@ const runTests = async () => {
       expected: { city: 'Patna', state: 'Bihar', country: 'India', lat: 25.5941, lon: 85.1376, src: 'reddit' }
     },
     {
-      name: 'Language fallback - Bengali content without city name',
+      name: 'No location guessing - Bengali content without city name returns Unknown',
       content: 'খুব সুন্দর সার্ভিস!',
       language: 'Bengali',
       source: 'web',
       manual: null,
-      expected: { city: 'Kolkata', state: 'West Bengal', country: 'India', lat: 22.5726, lon: 88.3639, src: 'web' }
+      expected: { city: 'Unknown', state: 'Unknown', country: 'Unknown', lat: 0.0, lon: 0.0, src: 'web' }
     },
     {
-      name: 'Language fallback - Bhojpuri content',
+      name: 'No location guessing - Bhojpuri content without city name returns Unknown',
       content: 'रउआ सभ के सेवा बहुत नीक बा।',
       language: 'Bhojpuri',
       source: 'twitter',
       manual: null,
-      expected: { city: 'Gorakhpur', state: 'Uttar Pradesh', country: 'India', lat: 26.7606, lon: 83.3731, src: 'twitter' }
+      expected: { city: 'Unknown', state: 'Unknown', country: 'Unknown', lat: 0.0, lon: 0.0, src: 'twitter' }
     },
     {
       name: 'Manual override - Custom City and Coordinates',

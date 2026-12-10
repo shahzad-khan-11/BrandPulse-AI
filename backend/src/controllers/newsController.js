@@ -1,200 +1,365 @@
-import { getCachedOrFreshNews } from '../services/newsService.js';
-import { analyzeNewsArticles } from '../services/geminiService.js';
-import NewsAnalysis from '../models/NewsAnalysis.js';
+import BrandRepository from '../repositories/BrandRepository.js';
 import NewsArticle from '../models/NewsArticle.js';
-import Brand from '../models/Brand.js';
+import NewsAnalysis from '../models/NewsAnalysis.js';
+import { syncAndAnalyzeNewsForBrand } from '../services/newsService.js';
+import { analyzeSingleNewsArticle } from '../services/geminiService.js';
 import { pushNotification } from '../services/notificationService.js';
 import logger from '../config/logger.js';
 
+const DATE_RANGE_DAYS = {
+  '24h': 1,
+  '7d': 7,
+  '30d': 30,
+  all: null,
+};
+
+const escapeRegex = (s = '') => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const resolveUserBrand = async (user, { brandId, brandName }) => {
+  if (brandId) {
+    return BrandRepository.findOneForUser(user, { _id: brandId });
+  }
+  if (brandName) {
+    return BrandRepository.findOneForUser(user, {
+      name: { $regex: new RegExp(`^${escapeRegex(String(brandName).trim())}$`, 'i') },
+    });
+  }
+  return null;
+};
+
+const buildDateConstraint = (dateRange) => {
+  const days = DATE_RANGE_DAYS[dateRange];
+  if (!days) return {};
+  return {
+    publishedAt: { $gte: new Date(Date.now() - days * 24 * 60 * 60 * 1000) },
+  };
+};
+
+const computeStatsForBrand = async (brandId, dateRange = '7d') => {
+  const baseQuery = {
+    brandId,
+    title: { $ne: 'SENTINEL_NO_NEWS' },
+    ...buildDateConstraint(dateRange),
+  };
+
+  const [aggResult] = await NewsArticle.aggregate([
+    { $match: baseQuery },
+    {
+      $group: {
+        _id: null,
+        totalArticles: { $sum: 1 },
+        positiveCount: { $sum: { $cond: [{ $eq: ['$sentiment', 'positive'] }, 1, 0] } },
+        negativeCount: { $sum: { $cond: [{ $eq: ['$sentiment', 'negative'] }, 1, 0] } },
+        neutralCount: {
+          $sum: {
+            $cond: [
+              { $and: [{ $ne: ['$sentiment', 'positive'] }, { $ne: ['$sentiment', 'negative'] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        pendingCount: { $sum: { $cond: [{ $eq: ['$analysisStatus', 'pending'] }, 1, 0] } },
+        failedCount: { $sum: { $cond: [{ $eq: ['$analysisStatus', 'failed'] }, 1, 0] } },
+        lastUpdatedAt: { $max: '$fetchedAt' },
+        publishers: { $addToSet: '$publisherName' },
+        providers: { $addToSet: '$retrievalProvider' },
+      },
+    },
+  ]);
+
+  const row = aggResult || {};
+  return {
+    stats: {
+      totalArticles: row.totalArticles || 0,
+      positiveCount: row.positiveCount || 0,
+      negativeCount: row.negativeCount || 0,
+      neutralCount: row.neutralCount || 0,
+      pendingCount: row.pendingCount || 0,
+      failedCount: row.failedCount || 0,
+      lastUpdatedAt: row.lastUpdatedAt || null,
+    },
+    filterOptions: {
+      publishers: (row.publishers || []).filter(Boolean).sort(),
+      providers: (row.providers || []).filter(Boolean).sort(),
+    },
+  };
+};
+
+const queryStoredArticles = async ({
+  brandId,
+  dateRange = '7d',
+  source = '',
+  sentiment = '',
+  search = '',
+  limit = 40,
+}) => {
+  const query = {
+    brandId,
+    title: { $ne: 'SENTINEL_NO_NEWS' },
+    ...buildDateConstraint(dateRange),
+  };
+
+  if (sentiment && ['positive', 'neutral', 'negative'].includes(sentiment)) {
+    query.sentiment = sentiment;
+  }
+
+  if (source && source.trim()) {
+    const cleanSource = source.trim();
+    const re = new RegExp(`^${escapeRegex(cleanSource)}$`, 'i');
+    query.$or = [{ publisherName: re }, { retrievalProvider: re }, { source: re }];
+  }
+
+  if (search && search.trim()) {
+    const q = new RegExp(escapeRegex(search.trim()), 'i');
+    query.$and = [
+      ...(query.$and || []),
+      {
+        $or: [
+          { title: q },
+          { description: q },
+          { aiSummary: q },
+          { publisherName: q },
+          { topics: q },
+        ],
+      },
+    ];
+  }
+
+  return NewsArticle.find(query)
+    .sort({ publishedAt: -1 })
+    .limit(limit)
+    .lean();
+};
+
 /**
  * GET /api/news
- *
- * Returns AI-verified, brand-specific news articles and their sentiment
- * analysis. Uses the Universal Brand Relevance Engine in newsService.js —
- * no hardcoded brand names or keyword maps anywhere in this controller.
- *
- * Query parameters:
- *   brand     {string}   Brand name (required)
- *   page      {number}   Page number (default 1)
- *   pageSize  {number}   Results per page (default 10)
- *   refresh   {string}   Pass "true" to bypass cache and force a fresh fetch
+ * Query params:
+ *   brandId | brand, dateRange ('24h' | '7d' | '30d' | 'all'), source, sentiment, search, refresh
  */
 export const getNewsAndAnalysis = async (req, res, next) => {
   try {
-    const { brand, page = 1, pageSize = 10, refresh } = req.query;
+    const {
+      brandId,
+      brand,
+      dateRange = '7d',
+      source = '',
+      sentiment = '',
+      search = '',
+      refresh = 'false',
+    } = req.query;
 
-    if (!brand) {
-      return res.status(400).json({ success: false, message: 'Brand name is required' });
+    if (!brandId && !brand) {
+      return res.status(400).json({ success: false, message: 'Brand identifier or name is required.' });
     }
 
-    const pageNum = parseInt(page, 10) || 1;
-    const pageSizeNum = parseInt(pageSize, 10) || 10;
-    const forceRefresh = refresh === 'true';
-
-    // ── 1. Force-refresh: wipe this brand's cached articles ───────────────────
-    // Called when the user explicitly switches brands or hits "Retry".
-    // Clears ONLY this brand's documents — other brands are untouched.
-    if (forceRefresh) {
-      try {
-        const deleted = await NewsArticle.deleteMany({ brand });
-        logger.info(
-          `[News Controller] Force-refresh: cleared ${deleted.deletedCount} cached articles for brand "${brand}"`
-        );
-      } catch (delErr) {
-        logger.warn(`[News Controller] Could not clear cache for "${brand}": ${delErr.message}`);
-      }
+    const brandDoc = await resolveUserBrand(req.user, { brandId, brandName: brand });
+    if (!brandDoc) {
+      return res.status(404).json({ success: false, message: 'Brand workspace not found.' });
     }
 
-    // ── 2. Fetch AI-verified articles (cached or fresh) ───────────────────────
-    // The Universal Brand Relevance Engine handles everything:
-    //   • NewsAPI fetch
-    //   • Gemini per-article relevance evaluation (isRelevant, confidence, reason)
-    //   • Confidence threshold filtering (>= 90)
-    //   • MongoDB caching scoped strictly to this brand
-    let articles = [];
-    try {
-      articles = await getCachedOrFreshNews(brand, pageNum, pageSizeNum);
-    } catch (newsError) {
-      logger.error(`[News Controller] News Service error for "${brand}": ${newsError.message}`);
-      return res.status(502).json({
-        success: false,
-        message: 'Failed to fetch news. Please check your NewsAPI Key and try again.',
-        error: newsError.message,
-      });
-    }
-    const ANALYSIS_CACHE_TTL_MS = 10 * 60 * 1000;
-    const now = new Date();
-    let analysis = null;
+    const validRange = Object.prototype.hasOwnProperty.call(DATE_RANGE_DAYS, dateRange)
+      ? dateRange
+      : '7d';
+
+    let syncSummary = {
+      fromCache: true,
+      newlyFetched: 0,
+      duplicatesSkipped: 0,
+      analysisFailures: 0,
+      mentionsInserted: 0,
+      lastFetchedAt: null,
+    };
+    let providers = [];
 
     try {
-      // Try cache first
-      analysis = await NewsAnalysis.findOne({
-        brand,
-        createdAt: { $gte: new Date(now.getTime() - ANALYSIS_CACHE_TTL_MS) },
+      const result = await syncAndAnalyzeNewsForBrand({
+        brandDoc,
+        user: req.user,
+        dateRange: validRange,
+        force: refresh === 'true',
       });
-
-      if (!analysis) {
-        logger.info(`[News Controller] Running fresh AI sentiment analysis for brand "${brand}"`);
-
-        // Use top 5 brand-verified articles for analysis context
-        const analysisArticles = articles.slice(0, 5);
-        const result = await analyzeNewsArticles(brand, analysisArticles);
-
-        analysis = await NewsAnalysis.findOneAndUpdate(
-          { brand },
-          {
-            $set: {
-              overallSentiment: result.overallSentiment,
-              positiveHighlights: result.positiveHighlights,
-              negativeHighlights: result.negativeHighlights,
-              reputationScore: result.reputationScore,
-              trendingTopics: result.trendingTopics,
-              businessRisks: result.businessRisks,
-              executiveSummary: result.executiveSummary,
-              actionableRecommendations: result.actionableRecommendations,
-              confidenceScore: result.confidenceScore,
-              articleSentiments: result.articleSentiments,
-              createdAt: now,
-            },
-          },
-          { new: true, upsert: true }
-        );
-
-        // ── Live notifications ──────────────────────────────────────────────
-        if (req.user?._id) {
-          const escapedBrand = brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const brandDoc = await Brand.findOne({
-            name: { $regex: new RegExp('^' + escapedBrand + '$', 'i') },
-          }).lean();
-
-          const brandDocId = brandDoc?._id ?? null;
-          const organizationId = brandDoc?.organization ?? req.user?.organization ?? null;
-          const userId = req.user._id;
-
-          if (result.overallSentiment === 'negative') {
-            await pushNotification({
-              userId, organizationId, brandId: brandDocId,
-              title: 'Critical Sentiment Spike',
-              message: `High risk news spike detected for ${brand}. Reputation score: ${result.reputationScore}.`,
-              category: 'threat', priority: 'HIGH', icon: 'ShieldAlert',
-              actionUrl: `/dashboard?brand=${brand}`,
-              metadata: { brandName: brand, riskLevel: 'CRITICAL', reputationScore: result.reputationScore },
-            });
-          }
-
-          if (result.reputationScore >= 75) {
-            await pushNotification({
-              userId, organizationId, brandId: brandDocId,
-              title: 'Brand Reputation Improving',
-              message: `Positive news sentiment boosted ${brand}'s reputation score to ${result.reputationScore}.`,
-              category: 'sentiment', priority: 'MEDIUM', icon: 'TrendingUp',
-              actionUrl: `/dashboard?brand=${brand}`,
-              metadata: { brandName: brand, reputationScore: result.reputationScore },
-            });
-          }
-
-          if (result.trendingTopics?.length > 0) {
-            await pushNotification({
-              userId, organizationId, brandId: brandDocId,
-              title: 'New Trending Topic',
-              message: `Trending topics for ${brand}: #${result.trendingTopics.slice(0, 2).join(', #')}`,
-              category: 'ai', priority: 'INFO', icon: 'Sparkles',
-              actionUrl: `/dashboard?brand=${brand}`,
-              metadata: { brandName: brand, trends: result.trendingTopics },
-            });
-          }
-
-          if (result.businessRisks?.length > 0) {
-            await pushNotification({
-              userId, organizationId, brandId: brandDocId,
-              title: 'Business Risk Assessment',
-              message: `New risk detected for ${brand}: ${result.businessRisks[0]}`,
-              category: 'monitoring', priority: 'MEDIUM', icon: 'AlertTriangle',
-              actionUrl: `/dashboard?brand=${brand}`,
-              metadata: { brandName: brand, risks: result.businessRisks },
-            });
-          }
-        }
-      } else {
-        logger.info(`[News Controller] Cache HIT: Using cached AI analysis for brand "${brand}"`);
-      }
-    } catch (aiError) {
-      logger.error(`[News Controller] AI Analysis error for "${brand}": ${aiError.message}`);
-      // Degrade gracefully — serve articles without analysis rather than failing
-      analysis = {
-        brand,
-        overallSentiment: 'neutral',
-        positiveHighlights: ['Analysis temporarily unavailable.'],
-        negativeHighlights: ['Analysis temporarily unavailable.'],
-        reputationScore: 50,
-        trendingTopics: [],
-        businessRisks: [],
-        executiveSummary: 'AI News Analysis is temporarily unavailable. Please try again later.',
-        actionableRecommendations: [],
-        confidenceScore: 0.0,
-        articleSentiments: [],
+      providers = result.providers || [];
+      syncSummary = {
+        fromCache: result.fromCache,
+        newlyFetched: result.newlyFetched,
+        duplicatesSkipped: result.duplicatesSkipped,
+        analysisFailures: result.analysisFailures,
+        mentionsInserted: result.mentionsInserted,
+        lastFetchedAt: result.lastFetchedAt,
       };
+    } catch (syncErr) {
+      logger.error(`[News Controller] Sync warning for "${brandDoc.name}": ${syncErr.message}`);
     }
 
-    // ── 4. Merge per-article sentiment labels from analysis ───────────────────
-    const sentimentMap = {};
-    if (analysis && Array.isArray(analysis.articleSentiments)) {
-      analysis.articleSentiments.forEach(({ title, sentiment }) => {
-        if (title) sentimentMap[title.toLowerCase().trim()] = sentiment;
-      });
-    }
-
-    const articlesWithSentiment = articles.map((art) => ({
-      ...art,
-      sentiment: sentimentMap[art.title.toLowerCase().trim()] || 'neutral',
-    }));
+    const [articles, { stats, filterOptions }, analysis] = await Promise.all([
+      queryStoredArticles({
+        brandId: brandDoc._id,
+        dateRange: validRange,
+        source,
+        sentiment,
+        search,
+      }),
+      computeStatsForBrand(brandDoc._id, validRange),
+      NewsAnalysis.findOne({ brand: brandDoc.name }).lean(),
+    ]);
 
     return res.json({
       success: true,
       data: {
-        articles: articlesWithSentiment,
-        analysis,
+        brand: {
+          _id: brandDoc._id,
+          name: brandDoc.name,
+          website: brandDoc.website || '',
+          keywords: brandDoc.keywords || [],
+        },
+        articles,
+        stats,
+        filterOptions,
+        providers,
+        syncSummary,
+        analysis: analysis || null,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/news/brand/:brandId/fetch
+ * Forces multi-provider real news fetch, deduplication, Gemini analysis, and Mention sync.
+ */
+export const fetchLatestBrandNews = async (req, res, next) => {
+  try {
+    const { brandId } = req.params;
+    const { dateRange = '7d' } = req.body || {};
+
+    const brandDoc = await BrandRepository.findOneForUser(req.user, { _id: brandId });
+    if (!brandDoc) {
+      return res.status(404).json({ success: false, message: 'Brand workspace not found.' });
+    }
+
+    const validRange = Object.prototype.hasOwnProperty.call(DATE_RANGE_DAYS, dateRange)
+      ? dateRange
+      : '7d';
+
+    const syncResult = await syncAndAnalyzeNewsForBrand({
+      brandDoc,
+      user: req.user,
+      dateRange: validRange,
+      force: true,
+    });
+
+    const [articles, { stats, filterOptions }, analysis] = await Promise.all([
+      queryStoredArticles({ brandId: brandDoc._id, dateRange: validRange }),
+      computeStatsForBrand(brandDoc._id, validRange),
+      NewsAnalysis.findOne({ brand: brandDoc.name }).lean(),
+    ]);
+
+    // Emit genuine notifications ONLY if real articles were fetched or high-risk articles exist
+    if (syncResult.newlyFetched > 0 && req.user?._id) {
+      try {
+        await pushNotification({
+          userId: req.user._id,
+          organizationId: brandDoc.organization || req.user.organization || null,
+          brandId: brandDoc._id,
+          title: 'Latest News Synced',
+          message: `Fetched ${syncResult.newlyFetched} new news article${syncResult.newlyFetched === 1 ? '' : 's'} for ${brandDoc.name}.`,
+          category: 'monitoring',
+          priority: 'INFO',
+          actionUrl: '/news-media',
+          metadata: { brandName: brandDoc.name },
+        });
+
+        const criticalArticle = articles.find(
+          (a) => a.riskLevel === 'Critical' || a.riskLevel === 'High'
+        );
+        if (criticalArticle) {
+          await pushNotification({
+            userId: req.user._id,
+            organizationId: brandDoc.organization || req.user.organization || null,
+            brandId: brandDoc._id,
+            title: `${criticalArticle.riskLevel} Risk News Coverage`,
+            message: `${brandDoc.name}: "${criticalArticle.title}"`,
+            category: 'threat',
+            priority: 'HIGH',
+            actionUrl: '/news-media',
+            metadata: { brandName: brandDoc.name, url: criticalArticle.url },
+          });
+        }
+      } catch (notifErr) {
+        logger.warn(`[News Controller] Notification warning: ${notifErr.message}`);
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        brand: {
+          _id: brandDoc._id,
+          name: brandDoc.name,
+          website: brandDoc.website || '',
+          keywords: brandDoc.keywords || [],
+        },
+        articles,
+        stats,
+        filterOptions,
+        providers: syncResult.providers,
+        syncSummary: {
+          fromCache: false,
+          newlyFetched: syncResult.newlyFetched,
+          duplicatesSkipped: syncResult.duplicatesSkipped,
+          analysisFailures: syncResult.analysisFailures,
+          mentionsInserted: syncResult.mentionsInserted,
+          lastFetchedAt: syncResult.lastFetchedAt,
+        },
+        analysis: analysis || null,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/news/brand/:brandId/articles/:articleId/retry-analysis
+ * Retries Gemini AI analysis on a single stored NewsArticle that is pending or failed.
+ */
+export const retryArticleAnalysis = async (req, res, next) => {
+  try {
+    const { brandId, articleId } = req.params;
+    const brandDoc = await BrandRepository.findOneForUser(req.user, { _id: brandId });
+    if (!brandDoc) {
+      return res.status(404).json({ success: false, message: 'Brand workspace not found.' });
+    }
+
+    const article = await NewsArticle.findOne({ _id: articleId, brandId: brandDoc._id });
+    if (!article) {
+      return res.status(404).json({ success: false, message: 'Article not found for this brand.' });
+    }
+
+    const analysisResult = await analyzeSingleNewsArticle(brandDoc.name, article.toObject());
+    if (!analysisResult.ok) {
+      article.analysisStatus = 'failed';
+      article.analysisError = analysisResult.error;
+      await article.save();
+      return res.status(502).json({
+        success: false,
+        message: analysisResult.error || 'Gemini analysis retry failed.',
+        data: article,
+      });
+    }
+
+    Object.assign(article, analysisResult.data, {
+      analyzedAt: new Date(),
+      analysisError: '',
+    });
+    await article.save();
+
+    return res.json({
+      success: true,
+      data: article,
     });
   } catch (error) {
     next(error);

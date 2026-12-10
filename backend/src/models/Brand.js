@@ -11,13 +11,7 @@ const brandSchema = new mongoose.Schema(
     },
     keywords: {
       type: [String],
-      required: [true, 'Please provide at least one keyword for monitoring'],
-      validate: {
-        validator: function (v) {
-          return v && v.length > 0;
-        },
-        message: 'A brand must have at least one keyword.',
-      },
+      default: [],
     },
     organization: {
       type: mongoose.Schema.Types.ObjectId,
@@ -33,7 +27,7 @@ const brandSchema = new mongoose.Schema(
     industry: {
       type: String,
       trim: true,
-      default: 'E-commerce',
+      default: '',
       index: true,
     },
     description: {
@@ -48,35 +42,90 @@ const brandSchema = new mongoose.Schema(
     },
     city: {
       type: String,
-      required: [true, 'Please provide a city'],
       trim: true,
-      default: 'Delhi',
+      default: '',
       index: true,
     },
     state: {
       type: String,
-      required: [true, 'Please provide a state'],
       trim: true,
-      default: 'Delhi',
+      default: '',
       index: true,
     },
     region: {
       type: String,
-      required: [true, 'Please provide a region'],
       trim: true,
-      default: 'North India',
+      default: '',
       index: true,
     },
     country: {
       type: String,
       trim: true,
-      default: 'India',
+      default: '',
       index: true,
     },
     language: {
       type: String,
-      default: 'Hindi',
+      trim: true,
+      default: 'English',
       index: true,
+    },
+    // Verified external identity fields (e.g. Google Places business association)
+    placeId: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
+    placeName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    formattedAddress: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    placeUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    placeLocation: {
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+    },
+    businessScope: {
+      type: String,
+      enum: ['global_brand', 'local_business', 'unspecified'],
+      default: 'unspecified',
+    },
+    // Competitor tracking relation (stored in MongoDB, scoped to same tenant)
+    isCompetitor: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    primaryBrand: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Brand',
+      default: null,
+      index: true,
+    },
+    monitoringStatus: {
+      type: String,
+      enum: ['idle', 'syncing', 'completed', 'partial', 'failed'],
+      default: 'idle',
+    },
+    lastSyncedAt: {
+      type: Date,
+      default: null,
+    },
+    alertRules: {
+      negativeSpikePct: { type: Number, default: 40, min: 10, max: 100 },
+      minSampleSize: { type: Number, default: 3, min: 2, max: 50 },
+      ratingDropThreshold: { type: Number, default: 3.5, min: 1, max: 5 },
     },
     isPublic: {
       type: Boolean,
@@ -89,7 +138,24 @@ const brandSchema = new mongoose.Schema(
   }
 );
 
+brandSchema.pre('validate', function (next) {
+  if (!Array.isArray(this.keywords) || this.keywords.length === 0) {
+    if (this.name && this.name.trim()) {
+      this.keywords = [this.name.trim()];
+    }
+  } else {
+    this.keywords = this.keywords.map((k) => String(k || '').trim()).filter(Boolean);
+    if (this.keywords.length === 0 && this.name && this.name.trim()) {
+      this.keywords = [this.name.trim()];
+    }
+  }
+  next();
+});
+
 brandSchema.plugin(softDeletePlugin);
+
+brandSchema.index({ organization: 1, isDeleted: 1, isCompetitor: 1 });
+brandSchema.index({ createdBy: 1, isDeleted: 1, isCompetitor: 1 });
 
 // Virtual field for mentions under this brand
 brandSchema.virtual('mentions', {

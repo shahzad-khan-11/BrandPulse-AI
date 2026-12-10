@@ -15,7 +15,7 @@ const roundedClasses = {
 };
 
 /**
- * Shimmering loading placeholder matched to BrandPulse AI light surfaces.
+ * Shimmering loading placeholder aligned with BrandPulse AI surface tokens.
  */
 export const Skeleton: React.FC<SkeletonProps> = ({
   rounded = 'xl',
@@ -29,10 +29,26 @@ export const Skeleton: React.FC<SkeletonProps> = ({
   />
 );
 
+export const SkeletonText: React.FC<{ lines?: number; className?: string }> = ({
+  lines = 3,
+  className,
+}) => (
+  <div className={cn('space-y-2', className)} aria-hidden="true">
+    {Array.from({ length: lines }).map((_, idx) => (
+      <Skeleton
+        key={idx}
+        rounded="md"
+        className={cn('h-3', idx === lines - 1 ? 'w-3/4' : 'w-full')}
+      />
+    ))}
+  </div>
+);
+
 export const SkeletonCard: React.FC<{ className?: string }> = ({ className }) => (
   <div
+    aria-hidden="true"
     className={cn(
-      'rounded-2xl p-6 bg-[#FFFFFF] border border-[#E8EAF2] space-y-4 shadow-card-light',
+      'rounded-2xl p-6 bg-[#FFFFFF] border border-[#E2E8F0] space-y-4 shadow-card-light',
       className
     )}
   >
@@ -47,8 +63,9 @@ export const SkeletonCard: React.FC<{ className?: string }> = ({ className }) =>
 
 export const SkeletonChart: React.FC<{ className?: string }> = ({ className }) => (
   <div
+    aria-hidden="true"
     className={cn(
-      'rounded-2xl p-6 bg-[#FFFFFF] border border-[#E8EAF2] space-y-5 shadow-card-light',
+      'rounded-2xl p-6 bg-[#FFFFFF] border border-[#E2E8F0] space-y-5 shadow-card-light',
       className
     )}
   >
@@ -68,14 +85,29 @@ export const SkeletonTable: React.FC<{ rows?: number; className?: string }> = ({
   className,
 }) => (
   <div
+    aria-hidden="true"
     className={cn(
-      'rounded-2xl p-5 bg-[#FFFFFF] border border-[#E8EAF2] space-y-3 shadow-card-light',
+      'rounded-2xl p-5 bg-[#FFFFFF] border border-[#E2E8F0] space-y-3 shadow-card-light',
       className
     )}
   >
     <Skeleton className="h-9 w-full" rounded="xl" />
     {Array.from({ length: rows }).map((_, idx) => (
       <Skeleton key={idx} className="h-11 w-full" rounded="lg" />
+    ))}
+  </div>
+);
+
+export const SkeletonStatRow: React.FC<{ count?: number; className?: string }> = ({
+  count = 4,
+  className,
+}) => (
+  <div
+    aria-hidden="true"
+    className={cn('grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5', className)}
+  >
+    {Array.from({ length: count }).map((_, idx) => (
+      <SkeletonCard key={idx} />
     ))}
   </div>
 );

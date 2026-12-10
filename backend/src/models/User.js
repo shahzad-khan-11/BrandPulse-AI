@@ -43,7 +43,7 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       index: true,
       match: [
-        /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/,
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
         'Please provide a valid email address',
       ],
     },
@@ -71,11 +71,7 @@ const userSchema = new mongoose.Schema(
     isVerified: {
       type: Boolean,
       required: true,
-      default: false,
-    },
-    verificationToken: {
-      type: String,
-      select: false,
+      default: true,
     },
     resetPasswordToken: {
       type: String,
@@ -83,19 +79,6 @@ const userSchema = new mongoose.Schema(
     },
     resetPasswordExpire: {
       type: Date,
-      select: false,
-    },
-    loginOtp: {
-      type: String,
-      select: false,
-    },
-    loginOtpExpire: {
-      type: Date,
-      select: false,
-    },
-    loginOtpAttempts: {
-      type: Number,
-      default: 0,
       select: false,
     },
   },

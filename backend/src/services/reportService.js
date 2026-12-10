@@ -66,8 +66,8 @@ export const calculateReportStats = (mentions) => {
       threatDistribution[prio]++;
     }
 
-    // Location
-    if (m.location?.city) {
+    // Location (only explicit non-Unknown cities)
+    if (m.location?.city && m.location.city !== 'Unknown') {
       const locKey = m.location.city;
       locationDistribution[locKey] = (locationDistribution[locKey] || 0) + 1;
     }
@@ -83,9 +83,10 @@ export const calculateReportStats = (mentions) => {
 
   const positives = sentimentDistribution.positive;
   const negatives = sentimentDistribution.negative;
-  const brandHealthScore = totalMentions > 0 
-    ? Math.round(((positives + (totalMentions - negatives - positives) * 0.5) / totalMentions) * 100)
-    : 70;
+  const neutrals = Math.max(0, totalMentions - positives - negatives);
+  const brandHealthScore = totalMentions > 0
+    ? Math.round(((positives + neutrals * 0.5) / totalMentions) * 100)
+    : null;
 
   return {
     totalMentions,
@@ -98,26 +99,63 @@ export const calculateReportStats = (mentions) => {
   };
 };
 
-export const generateReportSummaryFallback = (stats, mentions) => {
+export const generateReportSummaryFallback = (stats, mentions = []) => {
+  const posTopics = [];
+  const negTopics = [];
+  mentions.forEach((m) => {
+    const theme = Array.isArray(m.aiAnalysis?.keyThemes) ? m.aiAnalysis.keyThemes[0] : null;
+    if (!theme || /^fallback/i.test(theme)) return;
+    if (m.sentiment === 'positive' && !posTopics.includes(theme)) posTopics.push(theme);
+    if (m.sentiment === 'negative' && !negTopics.includes(theme)) negTopics.push(theme);
+  });
+
+  const languages = Object.keys(stats.languageDistribution || {});
+  const sources = Object.keys(stats.sourceDistribution || {});
+
   return {
-    brandHealthSummary: `The brand has a health score of ${stats.brandHealthScore}/100 across ${stats.totalMentions} mentions.`,
+    brandHealthSummary:
+      stats.totalMentions > 0
+        ? `Brand health score is ${stats.brandHealthScore}/100 across ${stats.totalMentions} real monitored record(s).`
+        : 'Insufficient real monitored data to calculate a brand health score.',
     sentimentOverview: `Positive: ${stats.sentimentDistribution.positive}, Neutral: ${stats.sentimentDistribution.neutral}, Negative: ${stats.sentimentDistribution.negative}`,
-    threatSummary: `Threat classification distribution: Critical: ${stats.threatDistribution.critical}, High: ${stats.threatDistribution.high}`,
-    reputationRisk: stats.threatDistribution.critical > 0 ? 'High risk: critical outage detected.' : 'Low risk.',
-    topPositiveTopics: ['product performance', 'speed'],
-    topNegativeTopics: ['system downtime'],
-    mostActiveLocations: Object.keys(stats.locationDistribution),
-    languageDistributionText: 'Primary language is English.',
-    sourceDistributionText: 'Main crawl channels are twitter and web.',
-    recommendations: [
-      {
-        title: 'System Optimization',
-        description: 'Deploy performance optimizations and server scaling.',
-        priority: 'high',
-        reason: 'Outages trigger customer dissatisfaction.',
-        suggestedAction: 'Scale servers dynamically.'
-      }
-    ]
+    threatSummary: `Severity distribution — Critical: ${stats.threatDistribution.critical}, High: ${stats.threatDistribution.high}, Medium: ${stats.threatDistribution.medium}, Low: ${stats.threatDistribution.low}`,
+    reputationRisk:
+      stats.threatDistribution.critical > 0
+        ? `${stats.threatDistribution.critical} critical severity item(s) flagged for verification.`
+        : stats.threatDistribution.high > 0
+        ? `${stats.threatDistribution.high} high severity item(s) flagged for investigation.`
+        : 'No elevated severity issues observed in the selected records.',
+    topPositiveTopics: posTopics.slice(0, 5),
+    topNegativeTopics: negTopics.slice(0, 5),
+    mostActiveLocations: Object.keys(stats.locationDistribution || {}),
+    languageDistributionText:
+      languages.length > 0
+        ? `Observed languages: ${languages.join(', ')}.`
+        : 'No language data observed.',
+    sourceDistributionText:
+      sources.length > 0
+        ? `Active sources in sample: ${sources.join(', ')}.`
+        : 'No source coverage recorded.',
+    recommendations:
+      stats.threatDistribution.critical > 0 || stats.threatDistribution.high > 0
+        ? [
+            {
+              title: 'Verify High-Priority Reports',
+              description: 'Inspect the underlying source URLs for high and critical severity mentions.',
+              priority: 'high',
+              reason: 'Automated severity classification flagged potential reputation risks.',
+              suggestedAction: 'Review flagged mentions in Priority Queue and assign resolution tasks.'
+            }
+          ]
+        : [
+            {
+              title: 'Maintain Multi-Source Coverage',
+              description: 'Keep monitoring news feeds and authorized feedback imports for ongoing changes.',
+              priority: 'low',
+              reason: `Sample of ${stats.totalMentions} real record(s) reviewed without critical risk escalation.`,
+              suggestedAction: 'Sync latest news and feedback regularly.'
+            }
+          ]
   };
 };
 
@@ -204,23 +242,43 @@ export const generateAIReportSummary = async (stats, mentions) => {
 };
 
 /**
- * Transforms report data and mentions list into CSV file buffer.
+ * Transforms report data and authorized mentions list into CSV file buffer.
+ * Strictly excludes demo rows and Google Places review text (per API data policy).
  */
 export const exportReportToCSV = (report, mentions) => {
-  const headers = ['Date', 'Source', 'Author', 'Sentiment', 'Priority', 'Language', 'City', 'State', 'Content'];
-  const rows = mentions.map(m => [
-    new Date(m.publishedAt).toLocaleDateString(),
-    m.source,
-    `"${(m.author || 'Anonymous').replace(/"/g, '""')}"`,
-    m.sentiment,
-    m.priority || 'low',
-    m.language || 'English',
-    m.location?.city || '',
-    m.location?.state || '',
-    `"${m.content.replace(/"/g, '""')}"`
+  const safeMentions = (mentions || []).filter(
+    (m) => !m?.isDemo && m?.dataSource !== 'demo' && m?.source !== 'google_reviews'
+  );
+  const headers = [
+    'Date',
+    'Source',
+    'Author',
+    'Sentiment',
+    'Priority',
+    'ComplaintCategory',
+    'Rating',
+    'Language',
+    'City',
+    'State',
+    'SourceUrl',
+    'Content',
+  ];
+  const rows = safeMentions.map((m) => [
+    m.publishedAt ? new Date(m.publishedAt).toISOString().slice(0, 10) : '',
+    m.source || '',
+    `"${String(m.author || 'Anonymous').replace(/"/g, '""')}"`,
+    m.sentiment || '',
+    m.severity || m.priority || 'low',
+    m.complaintCategory || 'None',
+    typeof m.rating === 'number' ? String(m.rating) : '',
+    m.language || '',
+    m.location?.city && m.location.city !== 'Unknown' ? m.location.city : m.city || '',
+    m.location?.state && m.location.state !== 'Unknown' ? m.location.state : m.state || '',
+    `"${String(m.sourceUrl || m.url || '').replace(/"/g, '""')}"`,
+    `"${String(m.content || '').replace(/"/g, '""')}"`,
   ]);
 
-  const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+  const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
   return Buffer.from(csvContent, 'utf-8');
 };
 
@@ -424,22 +482,32 @@ export const exportReportToPDF = (report) => {
       const startX = 50;
       const gap = 20;
 
+      const healthLabel =
+        stats.brandHealthScore !== null && stats.brandHealthScore !== undefined
+          ? `${stats.brandHealthScore}/100`
+          : 'Insufficient Data';
+
       // Brand Health Card
-      drawKPICard(doc, startX, doc.y, cardWidth, cardHeight, 'Brand Health', `${stats.brandHealthScore || 70}/100`, '#4f46e5');
+      drawKPICard(doc, startX, doc.y, cardWidth, cardHeight, 'Brand Health', healthLabel, '#4f46e5');
       // Total Mentions Card
       drawKPICard(doc, startX + cardWidth + gap, doc.y, cardWidth, cardHeight, 'Total Mentions', String(stats.totalMentions || 0), '#0ea5e9');
       // Risk Level Card
-      const riskColor = (aiSummary.reputationRisk || '').toLowerCase() === 'high' ? '#dc2626' : ((aiSummary.reputationRisk || '').toLowerCase() === 'medium' ? '#f59e0b' : '#10b981');
-      drawKPICard(doc, startX + (cardWidth + gap) * 2, doc.y, cardWidth, cardHeight, 'Reputation Risk', aiSummary.reputationRisk || 'LOW', riskColor);
+      const riskLabel = aiSummary.reputationRisk || 'UNKNOWN';
+      const riskColor = riskLabel.toLowerCase() === 'high' || riskLabel.toLowerCase() === 'critical'
+        ? '#dc2626'
+        : riskLabel.toLowerCase() === 'medium'
+          ? '#f59e0b'
+          : '#10b981';
+      drawKPICard(doc, startX + (cardWidth + gap) * 2, doc.y, cardWidth, cardHeight, 'Reputation Risk', riskLabel, riskColor);
       
       doc.y += cardHeight + 20;
 
       doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Executive Overview');
-      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.brandHealthSummary || 'N/A', { align: 'justify', lineGap: 2 });
+      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.brandHealthSummary || 'Insufficient data in selected range.', { align: 'justify', lineGap: 2 });
       doc.moveDown(1);
       
       doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Sentiment Overview');
-      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.sentimentOverview || 'N/A', { align: 'justify', lineGap: 2 });
+      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.sentimentOverview || 'Insufficient data in selected range.', { align: 'justify', lineGap: 2 });
       doc.moveDown(1);
 
       // ==========================================
@@ -451,28 +519,29 @@ export const exportReportToPDF = (report) => {
       doc.moveDown(1);
       
       doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Regional Performance Index');
-      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.threatSummary || 'N/A', { align: 'justify', lineGap: 2 });
+      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.threatSummary || 'No elevated threat patterns recorded in the reporting window.', { align: 'justify', lineGap: 2 });
       doc.moveDown(1);
 
       const locData = stats.locationDistribution || {};
       const locations = Object.keys(locData);
       
-      doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('City Performance Analytics');
+      doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Location Performance Analytics');
       doc.moveDown(0.3);
       
       const tableTop = doc.y;
-      drawTableHeader(doc, tableTop, ['City', 'Positive', 'Neutral', 'Negative', 'Score']);
+      drawTableHeader(doc, tableTop, ['Location', 'Positive', 'Neutral', 'Negative', 'Positivity']);
       let currentY = tableTop + 20;
       
       if (locations.length === 0) {
-        drawTableRow(doc, currentY, [report.brand?.city || 'Default City', String(stats.sentimentDistribution.positive), String(stats.sentimentDistribution.neutral), String(stats.sentimentDistribution.negative), `${stats.brandHealthScore}%`]);
+        const fallbackLabel = report.brand?.city || 'Unknown Location';
+        drawTableRow(doc, currentY, [fallbackLabel, String(stats.sentimentDistribution.positive || 0), String(stats.sentimentDistribution.neutral || 0), String(stats.sentimentDistribution.negative || 0), healthLabel]);
         currentY += 20;
       } else {
         locations.slice(0, 8).forEach(loc => {
           const s = locData[loc] || { positive: 0, neutral: 0, negative: 0 };
-          const total = s.positive + s.neutral + s.negative;
-          const score = total > 0 ? Math.round((s.positive / total) * 100) : 70;
-          drawTableRow(doc, currentY, [loc, String(s.positive), String(s.neutral), String(s.negative), `${score}%`]);
+          const total = (s.positive || 0) + (s.neutral || 0) + (s.negative || 0);
+          const score = total > 0 ? `${Math.round((s.positive / total) * 100)}%` : 'Insufficient';
+          drawTableRow(doc, currentY, [loc, String(s.positive || 0), String(s.neutral || 0), String(s.negative || 0), score]);
           currentY += 20;
         });
       }
@@ -567,20 +636,20 @@ export const exportReportToPDF = (report) => {
       doc.fontSize(16).font('Helvetica-Bold').fillColor('#0f172a').text('6. SUGGESTED RESPONSES MATRIX');
       doc.moveDown(1);
       
-      doc.fontSize(9).font('Helvetica').fillColor('#334155').text('Suggested response templates generated to handle regional language sentiments in Patna, Varanasi, and other target cities.', { lineGap: 2 });
+      doc.fontSize(9).font('Helvetica').fillColor('#334155').text('Response frameworks generated strictly as communication drafts for human review prior to publication.', { lineGap: 2 });
       doc.moveDown(0.8);
 
       const replyTop = doc.y;
-      drawTableHeader(doc, replyTop, ['Voice Tone', 'Hindi / Regional Reply', 'English / Global Reply']);
+      drawTableHeader(doc, replyTop, ['Voice Tone', 'Regional Draft Template', 'Global English Draft Template']);
       let replyY = replyTop + 20;
       
-      drawTableRow(doc, replyY, ['Standard', 'नमस्ते! हमसे संपर्क करने के लिए धन्यवाद।', 'Thank you for reaching out to us.']);
+      drawTableRow(doc, replyY, ['Standard', 'हमसे संपर्क करने के लिए धन्यवाद। आपकी प्रतिक्रिया हमारे लिए महत्वपूर्ण है।', 'Thank you for reaching out. Your feedback is important to us.']);
       replyY += 20;
-      drawTableRow(doc, replyY, ['Friendly', 'नमस्कार दोस्त! आपकी सहायता करके हमें बेहद खुशी होगी।', 'Hey there! We would love to help you out!']);
+      drawTableRow(doc, replyY, ['Supportive', 'असुविधा के लिए खेद है। हमारी टीम शीघ्र आपकी सहायता करेगी।', 'We regret the inconvenience caused. Our team will assist you shortly.']);
       replyY += 20;
-      drawTableRow(doc, replyY, ['Professional', 'महोदय, आपकी शिकायत दर्ज कर ली गई है। हम शीघ्र संपर्क करेंगे।', 'Dear Customer, your query has been logged. We will connect soon.']);
+      drawTableRow(doc, replyY, ['Professional', 'आपकी शिकायत दर्ज कर ली गई है। समीक्षा के बाद हम संपर्क करेंगे।', 'Your concern has been logged and is under active team review.']);
       replyY += 20;
-      drawTableRow(doc, replyY, ['Executive', 'सादर, आपके सुझाव हमारे लिए अत्यंत महत्वपूर्ण हैं।', 'Regards, your feedback is highly valuable to us.']);
+      drawTableRow(doc, replyY, ['Executive', 'आपके सुझावों के लिए आभार। सेवा गुणवत्ता सुधार हमारा लक्ष्य है।', 'Thank you for your feedback. Improving quality remains our priority.']);
       replyY += 20;
 
       doc.y = replyY + 15;
@@ -590,19 +659,22 @@ export const exportReportToPDF = (report) => {
       // ==========================================
       doc.addPage();
       doc.moveDown(1);
-      doc.fontSize(16).font('Helvetica-Bold').fillColor('#0f172a').text('7. APPENDIX & METHODOLOGY');
+      doc.fontSize(16).font('Helvetica-Bold').fillColor('#0f172a').text('7. APPENDIX & COVERAGE LIMITATIONS');
       doc.moveDown(1);
+
+      const activeSources = Object.keys(stats.sourceDistribution || {}).filter((k) => (stats.sourceDistribution[k] || 0) > 0);
+      const activeLanguages = Object.keys(stats.languageDistribution || {}).filter((k) => (stats.languageDistribution[k] || 0) > 0);
       
-      doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Monitoring Sources Checked');
-      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.sourceDistributionText || 'Local News, RSS Feeds, Regional News, Regional Blogs, Google Reviews, YouTube, X (Twitter)', { lineGap: 2 });
+      doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Verified Data Sources Included in Report');
+      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.sourceDistributionText || (activeSources.length > 0 ? activeSources.join(', ') : 'No eligible mentions recorded in selected date range.'), { lineGap: 2 });
       doc.moveDown(1);
 
-      doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Regional Languages Tracked');
-      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.languageDistributionText || 'Hindi, Bhojpuri, Bengali, Marathi, Gujarati, Punjabi, Tamil, Telugu, Kannada, Malayalam, Odia, Assamese', { lineGap: 2 });
+      doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Detected Languages in Collected Sample');
+      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(aiSummary.languageDistributionText || (activeLanguages.length > 0 ? activeLanguages.join(', ') : 'No explicit language tags recorded in selected range.'), { lineGap: 2 });
       doc.moveDown(1);
 
-      doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Methodology & Report Notes');
-      doc.fontSize(9).font('Helvetica').fillColor('#334155').text('The reputation index represents a weighted index score calculated based on the sentiment density and active threat profiles collected from digital channels in the region. Recommendations are compiled using enterprise NLP modules trained to filter noise and prioritize critical local operational feedbacks.', { align: 'justify', lineGap: 2 });
+      doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a').text('Methodology, Exclusions & Data Governance');
+      doc.fontSize(9).font('Helvetica').fillColor('#334155').text('All metrics are calculated strictly from real, authorized records collected within the selected window. Historical demo rows and restricted Google Maps review bodies are excluded from database storage, AI prompts, and exports. Aggregate scores reflect only connected sources and do not claim exhaustive web coverage.', { align: 'justify', lineGap: 2 });
       doc.moveDown(1.5);
 
       doc.end();

@@ -24,34 +24,74 @@ export const getTeamUsers = async (req, res, next) => {
 // @route   PUT /api/users/profile
 // @access  Private
 export const updateProfile = async (req, res, next) => {
-  const { name, username, phoneNumber, company, bio } = req.body;
+  const { name, username, phoneNumber, company, bio, removeProfileImage } = req.body;
 
   try {
-    // If username is provided, make sure it is unique
-    if (username) {
-      const existingUser = await User.findOne({ username, _id: { $ne: req.user._id } });
-      if (existingUser) {
-        return res.status(400).json({ success: false, message: 'Username is already taken' });
+    if (name !== undefined && !String(name).trim()) {
+      return res.status(400).json({ success: false, message: 'Full name is required' });
+    }
+
+    const setUpdates = {};
+    const unsetUpdates = {};
+
+    if (name !== undefined) {
+      setUpdates.name = String(name).trim();
+    }
+
+    if (username !== undefined) {
+      const normalizedUsername = String(username).trim();
+      if (normalizedUsername) {
+        if (!/^[a-zA-Z0-9._-]{3,30}$/.test(normalizedUsername)) {
+          return res.status(400).json({
+            success: false,
+            message: 'Username must be 3–30 characters (letters, numbers, ".", "_", "-")',
+          });
+        }
+        const existingUser = await User.findOne({
+          username: normalizedUsername,
+          _id: { $ne: req.user._id },
+        });
+        if (existingUser) {
+          return res.status(400).json({ success: false, message: 'Username is already taken' });
+        }
+        setUpdates.username = normalizedUsername;
+      } else {
+        unsetUpdates.username = 1;
       }
     }
 
-    const updates = {
-      name,
-      username,
-      phoneNumber,
-      company,
-      bio,
-    };
-
-    // If file is uploaded, set the profileImage path
-    if (req.file) {
-      updates.profileImage = `/uploads/${req.file.filename}`;
+    if (phoneNumber !== undefined) {
+      setUpdates.phoneNumber = String(phoneNumber).trim();
+    }
+    if (company !== undefined) {
+      setUpdates.company = String(company).trim();
+    }
+    if (bio !== undefined) {
+      setUpdates.bio = String(bio).trim();
     }
 
-    const updatedUser = await User.findByIdAndUpdate(req.user._id, updates, {
-      new: true,
-      runValidators: true,
-    }).populate('organization');
+    // If file is uploaded, set the profileImage path; if removal requested, clear it
+    if (req.file) {
+      setUpdates.profileImage = `/uploads/${req.file.filename}`;
+    } else if (removeProfileImage === 'true' || removeProfileImage === true) {
+      setUpdates.profileImage = '';
+    }
+
+    const updateQuery = {};
+    if (Object.keys(setUpdates).length > 0) {
+      updateQuery.$set = setUpdates;
+    }
+    if (Object.keys(unsetUpdates).length > 0) {
+      updateQuery.$unset = unsetUpdates;
+    }
+
+    const updatedUser =
+      Object.keys(updateQuery).length > 0
+        ? await User.findByIdAndUpdate(req.user._id, updateQuery, {
+            new: true,
+            runValidators: true,
+          }).populate('organization')
+        : await User.findById(req.user._id).populate('organization');
 
     // Send profile updated email notification safely
     try {
