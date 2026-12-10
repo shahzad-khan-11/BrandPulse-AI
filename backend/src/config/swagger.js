@@ -33,8 +33,18 @@ const options = {
   apis: ['./src/routes/*.js'], // Targets our routing endpoints for documenting
 };
 
-const swaggerSpec = swaggerJsdoc(options);
+let cachedSwaggerSpec = null;
+
+const getSwaggerSpec = () => {
+  if (!cachedSwaggerSpec) {
+    cachedSwaggerSpec = swaggerJsdoc(options);
+  }
+  return cachedSwaggerSpec;
+};
 
 export const setupSwagger = (app) => {
-  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+  // Lazily build Swagger spec on first /api-docs request to keep server cold-start fast
+  app.use('/api-docs', swaggerUi.serve, (req, res, next) =>
+    swaggerUi.setup(getSwaggerSpec())(req, res, next)
+  );
 };

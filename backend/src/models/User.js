@@ -71,7 +71,11 @@ const userSchema = new mongoose.Schema(
     isVerified: {
       type: Boolean,
       required: true,
-      default: true,
+      default: false,
+    },
+    verificationToken: {
+      type: String,
+      select: false,
     },
     resetPasswordToken: {
       type: String,
@@ -81,6 +85,19 @@ const userSchema = new mongoose.Schema(
       type: Date,
       select: false,
     },
+    loginOtp: {
+      type: String,
+      select: false,
+    },
+    loginOtpExpire: {
+      type: Date,
+      select: false,
+    },
+    loginOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
   },
   {
     timestamps: true,
@@ -88,6 +105,7 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.plugin(softDeletePlugin);
+userSchema.index({ organization: 1, isDeleted: 1 });
 
 // Hash password before saving
 userSchema.pre('save', async function (next) {

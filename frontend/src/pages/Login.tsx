@@ -1,9 +1,13 @@
 ﻿/* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useAuth } from '../hooks/useAuth';
-import api from '../services/api';
-import { Lock, Mail, ArrowRight, ArrowLeft } from 'lucide-react';
+import api, {
+  warmBackendReadiness,
+  formatAuthErrorMessage,
+  type BackendReadinessState,
+} from '../services/api';
+import { Lock, Mail, KeyRound, ArrowRight, ArrowLeft, ShieldCheck } from 'lucide-react';
 import {
   AuthShell,
   AuthFeedbackBanner,
@@ -15,6 +19,7 @@ import {
   EASE_OUT_EXPO,
   authFieldStaggerVariants,
   authFieldItemVariants,
+  authStepVariants,
 } from '../lib/motion';
 
 interface LoginProps {
@@ -43,10 +48,45 @@ const Login: React.FC<LoginProps> = ({
   // Inline validation errors
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
 
+  // Optional OTP step state (only activated when server returns requiresOtp: true in local dev)
+  const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
+  const [otp, setOtp] = useState('');
+  const [otpFocused, setOtpFocused] = useState(false);
+  const [countdown, setCountdown] = useState(45);
+  const [canResend, setCanResend] = useState(false);
+
+  // Cold-start backend readiness state
+  const [readiness, setReadiness] = useState<BackendReadinessState>('checking');
+
   const [error, setError] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const [loginSuccess, setLoginSuccess] = useState(false);
   const submitLockRef = useRef(false);
+
+  // Pre-warm Render backend on auth page visit with bounded exponential backoff retries
+  useEffect(() => {
+    const controller = new AbortController();
+    warmBackendReadiness((state) => {
+      if (!controller.signal.aborted) {
+        setReadiness(state);
+      }
+    }, controller.signal);
+    return () => controller.abort();
+  }, []);
+
+  // Countdown timer effect for local OTP resend
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval>;
+    if (step === 'otp' && countdown > 0) {
+      timer = setInterval(() => {
+        setCountdown((prev) => prev - 1);
+      }, 1000);
+    } else if (countdown === 0) {
+      setCanResend(true);
+    }
+    return () => clearInterval(timer);
+  }, [step, countdown]);
 
   const validateCredentials = () => {
     const nextErrors: { email?: string; password?: string } = {};
@@ -67,6 +107,7 @@ const Login: React.FC<LoginProps> = ({
     if (loading || loginSuccess || submitLockRef.current) return;
 
     setError('');
+    setInfoMsg('');
 
     if (!validateCredentials()) {
       return;
@@ -77,9 +118,18 @@ const Login: React.FC<LoginProps> = ({
 
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      const res = await api.post('/auth/login', { email: normalizedEmail, password });
+      const res = await api.post(
+        '/auth/login',
+        { email: normalizedEmail, password },
+        { timeout: 55000 }
+      );
 
-      if (res.data.success && res.data.accessToken) {
+      if (res.data.success && res.data.requiresOtp) {
+        setStep('otp');
+        setInfoMsg(res.data.message || `A 6-digit verification code was sent to ${normalizedEmail}.`);
+        setCountdown(45);
+        setCanResend(false);
+      } else if (res.data.success && res.data.accessToken) {
         localStorage.setItem('token', res.data.accessToken);
         localStorage.setItem('refreshToken', res.data.refreshToken);
         setLoginSuccess(true);
@@ -90,32 +140,107 @@ const Login: React.FC<LoginProps> = ({
         setError(res.data?.message || 'Unable to sign in. Please try again.');
       }
     } catch (err: any) {
-      setError(
-        err.response?.data?.message ||
-          (!err.response
-            ? 'Unable to reach the server. If the backend is waking up, please wait a few seconds and try again.'
-            : 'Invalid email or password.')
-      );
+      setError(formatAuthErrorMessage(err, 'Invalid email or password.'));
     } finally {
       submitLockRef.current = false;
       setLoading(false);
     }
   };
 
+  const handleOtpVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading || loginSuccess || submitLockRef.current) return;
+
+    setError('');
+    setInfoMsg('');
+
+    if (otp.length !== 6) {
+      setError('Please enter the full 6-digit verification code.');
+      return;
+    }
+
+    submitLockRef.current = true;
+    setLoading(true);
+
+    try {
+      const normalizedEmail = email.trim().toLowerCase();
+      const res = await api.post(
+        '/auth/verify-otp',
+        { email: normalizedEmail, otp },
+        { timeout: 30000 }
+      );
+
+      if (res.data.success && res.data.accessToken) {
+        localStorage.setItem('token', res.data.accessToken);
+        localStorage.setItem('refreshToken', res.data.refreshToken);
+        setLoginSuccess(true);
+        setTimeout(() => {
+          updateUser(res.data.user);
+        }, shouldReduceMotion ? 0 : 280);
+      }
+    } catch (err: any) {
+      setError(formatAuthErrorMessage(err, 'Invalid OTP code. Verification failed.'));
+    } finally {
+      submitLockRef.current = false;
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!canResend || loading) return;
+    setError('');
+    setInfoMsg('');
+    setLoading(true);
+
+    try {
+      const res = await api.post('/auth/resend-otp', { email: email.trim().toLowerCase() });
+      if (res.data.success) {
+        setInfoMsg(res.data.message || 'A new 6-digit OTP code has been sent.');
+        setCountdown(45);
+        setCanResend(false);
+      } else {
+        setError(res.data?.message || 'Failed to resend OTP.');
+      }
+    } catch (err: any) {
+      setError(
+        formatAuthErrorMessage(err, 'Unable to send verification code right now. Please try again.')
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const readinessBannerMessage =
+    readiness === 'waking'
+      ? 'Waking up backend server… Free-tier hosting may take a few seconds on first visit.'
+      : readiness === 'db_unavailable'
+      ? 'Backend is running, but the database is reconnecting. Please wait a moment.'
+      : readiness === 'unreachable'
+      ? 'Server is still starting up or temporarily unreachable. You can retry signing in shortly.'
+      : '';
+
   return (
     <AuthShell
       direction={direction}
       isLoading={loading}
-      activeMode={!loginSuccess ? 'login' : undefined}
+      activeMode={step === 'credentials' && !loginSuccess ? 'login' : undefined}
       onModeSwitch={(mode) => {
         if (mode === 'register') onRegisterClick();
       }}
-      badgeText="Multi-Brand Intelligence Workspace"
-      title={loginSuccess ? 'Welcome Back' : 'Welcome to BrandPulse AI'}
+      badgeText={step === 'otp' ? 'Two-Factor Verification' : 'Multi-Brand Intelligence Workspace'}
+      title={
+        loginSuccess
+          ? 'Welcome Back'
+          : step === 'credentials'
+          ? 'Welcome to BrandPulse AI'
+          : 'Verify Login'
+      }
       subtitle={
         loginSuccess
           ? 'Authentication verified — preparing your workspace'
-          : 'Sign in to monitor brand sentiment, news, and AI insights'
+          : step === 'credentials'
+          ? 'Sign in to monitor brand sentiment, news, and AI insights'
+          : 'Enter the 6-digit code sent to your inbox'
       }
       footer={
         <>
@@ -147,7 +272,23 @@ const Login: React.FC<LoginProps> = ({
       }
     >
       <AnimatePresence mode="wait">
+        {readinessBannerMessage && !error && !loginSuccess && (
+          <AuthFeedbackBanner
+            key={`readiness-${readiness}`}
+            type={readiness === 'waking' ? 'info' : 'error'}
+            message={readinessBannerMessage}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence mode="wait">
         {error && <AuthFeedbackBanner key={`err-${error}`} type="error" message={error} />}
+      </AnimatePresence>
+
+      <AnimatePresence mode="wait">
+        {infoMsg && !loginSuccess && (
+          <AuthFeedbackBanner key={`info-${infoMsg}`} type="info" message={infoMsg} />
+        )}
       </AnimatePresence>
 
       <AnimatePresence mode="wait">
@@ -205,7 +346,7 @@ const Login: React.FC<LoginProps> = ({
               />
             </div>
           </motion.div>
-        ) : (
+        ) : step === 'credentials' ? (
           <motion.form
             key="credentials-step"
             variants={authFieldStaggerVariants}
@@ -329,7 +470,9 @@ const Login: React.FC<LoginProps> = ({
             <motion.div variants={authFieldItemVariants} className="pt-1.5">
               <AuthSubmitButton
                 loading={loading}
-                loadingText="Signing In..."
+                loadingText={
+                  readiness === 'waking' ? 'Waking Server & Signing In...' : 'Signing In...'
+                }
                 idleContent={
                   <>
                     <span>Sign In to BrandPulse</span>
@@ -338,6 +481,115 @@ const Login: React.FC<LoginProps> = ({
                 }
               />
             </motion.div>
+          </motion.form>
+        ) : (
+          <motion.form
+            key="otp-step"
+            variants={authStepVariants}
+            initial={shouldReduceMotion ? false : 'initial'}
+            animate="animate"
+            exit={shouldReduceMotion ? undefined : 'exit'}
+            onSubmit={handleOtpVerify}
+            className="space-y-5"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-[#64748B]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#635BFF]" />
+                <label htmlFor="login-otp">Enter 6-Digit Verification Code</label>
+              </div>
+
+              <div
+                className={`relative rounded-xl border transition-all duration-200 bg-[#F9F8FF] ${
+                  otpFocused
+                    ? 'border-[#635BFF] shadow-[0_0_0_4px_rgba(99,91,255,0.12),0_4px_14px_-4px_rgba(99,91,255,0.18)] bg-[#FFFFFF]'
+                    : 'border-[#C7D2FE] hover:border-[#B9A8FF]'
+                }`}
+              >
+                <KeyRound
+                  className={`h-4.5 w-4.5 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none transition-colors duration-200 ${
+                    otpFocused ? 'text-[#635BFF]' : 'text-[#8B5CF6]'
+                  }`}
+                />
+                <input
+                  id="login-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={otp}
+                  onFocus={() => setOtpFocused(true)}
+                  onBlur={() => setOtpFocused(false)}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+                  required
+                  className="w-full text-center tracking-[12px] text-2xl font-mono py-3 pl-10 pr-4 !bg-transparent !border-0 focus:!border-0 focus:!shadow-none focus:!outline-none text-[#635BFF] font-bold placeholder-[#C4B8FF]"
+                  placeholder="000000"
+                />
+              </div>
+
+              {/* 6-digit visual fill bar */}
+              <div className="grid grid-cols-6 gap-1.5 px-2 pt-0.5" aria-hidden="true">
+                {[0, 1, 2, 3, 4, 5].map((index) => {
+                  const filled = otp.length > index;
+                  return (
+                    <motion.div
+                      key={index}
+                      animate={{
+                        backgroundColor: filled ? '#635BFF' : '#E2E8F0',
+                        scaleY: filled ? 1.15 : 1,
+                      }}
+                      transition={{ duration: shouldReduceMotion ? 0 : 0.18, ease: EASE_OUT_EXPO }}
+                      className="h-1 rounded-full"
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs px-0.5">
+              <span className="text-[#64748B] text-[11px] font-medium truncate max-w-[200px]">
+                Sent to {email}
+              </span>
+              <motion.button
+                type="button"
+                whileTap={canResend && !loading && !shouldReduceMotion ? { scale: 0.96 } : undefined}
+                onClick={handleResendOtp}
+                disabled={!canResend || loading}
+                className={`font-semibold transition-colors duration-200 ${
+                  canResend
+                    ? 'text-[#635BFF] hover:text-[#4F46E5] cursor-pointer'
+                    : 'text-[#94A3B8] cursor-not-allowed'
+                }`}
+              >
+                {canResend ? 'Resend OTP' : `Resend in ${countdown}s`}
+              </motion.button>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <AuthSubmitButton
+                loading={loading}
+                disabled={otp.length !== 6}
+                loadingText="Verifying OTP..."
+                idleContent={
+                  <>
+                    <span>Verify OTP</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                }
+              />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setInfoMsg('');
+                  setStep('credentials');
+                }}
+                className="w-full py-2 text-[#64748B] hover:text-[#111827] text-xs font-semibold transition-colors duration-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Back to Login</span>
+              </button>
+            </div>
           </motion.form>
         )}
       </AnimatePresence>

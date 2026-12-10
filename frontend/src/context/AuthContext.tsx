@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import React, { createContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import api, { invalidateApiCache } from '../services/api';
+import api, { cachedGet, invalidateApiCache } from '../services/api';
 import { useTheme } from './ThemeContext';
 
 export interface User {
@@ -89,7 +89,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // Fetch settings when user changes (login or boot verified)
   useEffect(() => {
     if (user) {
-      api.get('/settings').then(res => {
+      cachedGet('/settings', undefined, 15000).then(res => {
         if (res.data?.success) {
           const s = res.data.data.settings;
           // Maintain unified light theme system across sessions
@@ -112,7 +112,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, [user]);
 
   const login = async (email: string, password: string) => {
-    const res = await api.post('/auth/login', { email, password });
+    const res = await api.post('/auth/login', { email, password }, { timeout: 55000 });
     if (res.data.success) {
       localStorage.setItem('token', res.data.accessToken);
       localStorage.setItem('refreshToken', res.data.refreshToken);
@@ -128,7 +128,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       password,
       ...(trimmedOrgName ? { orgName: trimmedOrgName } : {}),
     };
-    const res = await api.post('/auth/register', payload);
+    const res = await api.post('/auth/register', payload, { timeout: 55000 });
     if (res.data.success) {
       localStorage.setItem('token', res.data.accessToken);
       localStorage.setItem('refreshToken', res.data.refreshToken);

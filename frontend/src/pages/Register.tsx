@@ -1,7 +1,12 @@
 ﻿/* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useAuth } from '../hooks/useAuth';
+import {
+  warmBackendReadiness,
+  formatAuthErrorMessage,
+  type BackendReadinessState,
+} from '../services/api';
 import {
   User,
   Mail,
@@ -94,10 +99,21 @@ const Register: React.FC<RegisterProps> = ({
     password?: string;
     confirmPassword?: string;
   }>({});
+  const [readiness, setReadiness] = useState<BackendReadinessState>('checking');
   const [error, setError] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const submitLockRef = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    warmBackendReadiness((state) => {
+      if (!controller.signal.aborted) {
+        setReadiness(state);
+      }
+    }, controller.signal);
+    return () => controller.abort();
+  }, []);
 
   const strength = useMemo(() => getPasswordStrength(password), [password]);
   const passwordsMismatch =
@@ -174,21 +190,23 @@ const Register: React.FC<RegisterProps> = ({
       );
     } catch (err: any) {
       setInfoMsg('');
-      const serverErrors = err.response?.data?.errors;
-      const firstDetail =
-        Array.isArray(serverErrors) && serverErrors.length > 0 ? serverErrors[0]?.message : '';
       setError(
-        firstDetail ||
-          err.response?.data?.message ||
-          (!err.response
-            ? 'Unable to reach the server. If the backend is waking up, please wait a few seconds and try again.'
-            : 'Registration failed. Please verify your details and try again.')
+        formatAuthErrorMessage(err, 'Registration failed. Please verify your details and try again.')
       );
     } finally {
       submitLockRef.current = false;
       setLoading(false);
     }
   };
+
+  const readinessBannerMessage =
+    readiness === 'waking'
+      ? 'Waking up backend server… Free-tier hosting may take a few seconds on first visit.'
+      : readiness === 'db_unavailable'
+      ? 'Backend is running, but the database is reconnecting. Please wait a moment.'
+      : readiness === 'unreachable'
+      ? 'Server is still starting up or temporarily unreachable. You can retry shortly.'
+      : '';
 
   return (
     <AuthShell
@@ -230,6 +248,16 @@ const Register: React.FC<RegisterProps> = ({
         </>
       }
     >
+      <AnimatePresence mode="wait">
+        {readinessBannerMessage && !error && !infoMsg && (
+          <AuthFeedbackBanner
+            key={`reg-readiness-${readiness}`}
+            type={readiness === 'waking' ? 'info' : 'error'}
+            message={readinessBannerMessage}
+          />
+        )}
+      </AnimatePresence>
+
       <AnimatePresence mode="wait">
         {error && <AuthFeedbackBanner key={`err-${error}`} type="error" message={error} />}
       </AnimatePresence>

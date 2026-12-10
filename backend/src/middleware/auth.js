@@ -11,8 +11,8 @@ const protect = async (req, res, next) => {
       // Decrypt token
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-      // Get user from token (exclude password)
-      req.user = await User.findById(decoded.id).select('-password');
+      // Get user from token (exclude password; lean for minimal request overhead)
+      req.user = await User.findById(decoded.id).select('-password').lean();
       
       if (!req.user) {
         return res.status(401).json({ success: false, message: 'Not authorized, user not found' });

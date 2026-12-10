@@ -207,7 +207,7 @@ export const createBrand = async (req, res, next) => {
       monitoringStatus: 'syncing',
     });
 
-    await pushNotification({
+    void pushNotification({
       userId: req.user._id,
       organizationId: req.user.organization || null,
       brandId: brand._id,
@@ -215,13 +215,11 @@ export const createBrand = async (req, res, next) => {
       message: `${isCompetitor ? 'Competitor' : 'Brand'} "${brand.name}" added and initial monitoring started.`,
       category: 'workspace',
       priority: 'INFO',
-    });
+    }).catch((err) => logger.warn(`[BrandController] Notification failed: ${err.message}`));
 
-    try {
-      await sendBrandCreatedEmail(req.user.email, req.user.name, brand.name, region || city || 'Workspace');
-    } catch (emailErr) {
-      logger.error(`[BrandController] Brand created email failed for ${req.user.email}: ${emailErr.message}`);
-    }
+    void sendBrandCreatedEmail(req.user.email, req.user.name, brand.name, region || city || 'Workspace').catch(
+      (emailErr) => logger.error(`[BrandController] Brand created email failed for ${req.user.email}: ${emailErr.message}`)
+    );
 
     res.status(201).json({ success: true, data: brand });
 
@@ -355,7 +353,7 @@ export const deleteBrand = async (req, res, next) => {
       BrandRepository.delete(brand._id),
     ]);
 
-    await pushNotification({
+    void pushNotification({
       userId: req.user._id,
       organizationId: req.user.organization || null,
       brandId: brand._id,
@@ -363,13 +361,11 @@ export const deleteBrand = async (req, res, next) => {
       message: `Brand "${brand.name}" and associated mentions were successfully deleted.`,
       category: 'workspace',
       priority: 'MEDIUM',
-    });
+    }).catch((err) => logger.warn(`[BrandController] Notification failed: ${err.message}`));
 
-    try {
-      await sendBrandDeletedEmail(req.user.email, req.user.name, brand.name);
-    } catch (emailErr) {
-      logger.error(`[BrandController] Brand deleted email failed for ${req.user.email}: ${emailErr.message}`);
-    }
+    void sendBrandDeletedEmail(req.user.email, req.user.name, brand.name).catch((emailErr) =>
+      logger.error(`[BrandController] Brand deleted email failed for ${req.user.email}: ${emailErr.message}`)
+    );
 
     res.json({ success: true, message: 'Brand and all associated mentions soft-deleted successfully' });
   } catch (error) {
@@ -433,7 +429,7 @@ export const updateBrand = async (req, res, next) => {
 
     const updatedBrand = await BrandRepository.update(brand._id, updateData);
 
-    await pushNotification({
+    void pushNotification({
       userId: req.user._id,
       organizationId: req.user.organization || null,
       brandId: updatedBrand._id,
@@ -441,13 +437,11 @@ export const updateBrand = async (req, res, next) => {
       message: `Brand configuration for "${updatedBrand.name}" has been updated.`,
       category: 'workspace',
       priority: 'INFO',
-    });
+    }).catch((err) => logger.warn(`[BrandController] Notification failed: ${err.message}`));
 
-    try {
-      await sendBrandUpdatedEmail(req.user.email, req.user.name, updatedBrand.name);
-    } catch (emailErr) {
-      logger.error(`[BrandController] Brand updated email failed for ${req.user.email}: ${emailErr.message}`);
-    }
+    void sendBrandUpdatedEmail(req.user.email, req.user.name, updatedBrand.name).catch((emailErr) =>
+      logger.error(`[BrandController] Brand updated email failed for ${req.user.email}: ${emailErr.message}`)
+    );
 
     res.json({ success: true, data: updatedBrand });
   } catch (error) {

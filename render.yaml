@@ -52,6 +52,9 @@ services:
       - key: SMTP_ENABLED
         value: "false"       # Render Free blocks outbound SMTP ports 25, 465, and 587
 
+      - key: LOGIN_OTP_ENABLED
+        value: "false"       # Disable mandatory OTP in production; preserved in local dev
+
       - key: EMAIL_HOST
         value: smtp.gmail.com
 

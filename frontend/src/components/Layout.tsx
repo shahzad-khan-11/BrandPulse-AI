@@ -304,7 +304,7 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
 
   const fetchBrandsContext = useCallback(async () => {
     try {
-      const brandsRes = await cachedGet('/brands', undefined, 8000);
+      const brandsRes = await cachedGet('/brands', undefined, 15000);
       const loadedBrands: Array<{ _id: string; name: string }> = brandsRes.data.data || [];
       setWorkspaceBrands(loadedBrands);
       const savedBrandId = localStorage.getItem('active-brand-id');
@@ -548,9 +548,10 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
     };
   }, [isSearchOpen, allNavigableItems, searchIndex.length]);
 
-  const fetchNotifications = useCallback(async () => {
+  const fetchNotifications = useCallback(async (force = false) => {
     try {
-      const res = await api.get('/notifications');
+      if (force) invalidateApiCache('/notifications');
+      const res = await cachedGet('/notifications', undefined, 10000);
       if (res.data.success) {
         setNotifications(res.data.data || []);
         setUnreadCount(res.data.unreadCount || 0);
@@ -564,11 +565,11 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
     fetchNotifications();
     const interval = setInterval(() => {
       if (!document.hidden) {
-        fetchNotifications();
+        fetchNotifications(true);
       }
     }, 45000);
     const handleRefetch = () => {
-      fetchNotifications();
+      fetchNotifications(true);
     };
     window.addEventListener('refetch-notifications', handleRefetch);
     return () => {
@@ -580,7 +581,7 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
   const markAllNotificationsAsRead = async () => {
     try {
       await api.put('/notifications/read');
-      fetchNotifications();
+      fetchNotifications(true);
     } catch (err) {
       console.error('Error marking notifications read:', err);
     }
@@ -589,7 +590,7 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
   const markNotificationAsRead = async (id: string) => {
     try {
       await api.put(`/notifications/${id}/read`);
-      fetchNotifications();
+      fetchNotifications(true);
     } catch (err) {
       console.error('Error marking single notification read:', err);
     }
@@ -598,7 +599,7 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
   const deleteNotification = async (id: string) => {
     try {
       await api.delete(`/notifications/${id}`);
-      fetchNotifications();
+      fetchNotifications(true);
     } catch (err) {
       console.error('Error deleting notification:', err);
     }
@@ -607,7 +608,7 @@ const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTab }) =>
   const clearAllNotifications = async () => {
     try {
       await api.delete('/notifications');
-      fetchNotifications();
+      fetchNotifications(true);
     } catch (err) {
       console.error('Error clearing all notifications:', err);
     }

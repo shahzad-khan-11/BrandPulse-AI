@@ -40,7 +40,7 @@ const getConnectOptions = () => ({
   minPoolSize: 1,
   family: 4, // Prefer IPv4 to avoid IPv6 ENETUNREACH on PaaS containers
   bufferCommands: false, // Fail fast on queries when DB is disconnected instead of buffering
-  autoIndex: true,
+  autoIndex: process.env.NODE_ENV !== 'production', // Avoid index-build overhead on production cold starts
 });
 
 const clearReconnectTimer = () => {

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { Suspense, lazy, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import axios from 'axios';
-import api, { cachedGet } from '../services/api';
+import api, { cachedGet, invalidateApiCache } from '../services/api';
 import {
   AnimatedCounter,
   Badge,
@@ -335,7 +335,7 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
     const controller = new AbortController();
     const fetchBrands = async () => {
       try {
-        const res = await cachedGet('/brands', { signal: controller.signal }, 8000);
+        const res = await cachedGet('/brands', { signal: controller.signal }, 15000);
         if (res.data.success && res.data.data.length > 0) {
           setBrands(res.data.data);
           const savedBrandId = localStorage.getItem('active-brand-id');
@@ -356,21 +356,26 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
         }
       }
     };
-    const fetchCitiesList = async () => {
-      try {
-        const res = await cachedGet('/mentions/cities', { signal: controller.signal }, 60000);
-        if (res.data.success) {
-          setCitiesList(res.data.data);
-        }
-      } catch (err) {
-        if (!axios.isCancel(err)) {
-          console.error('Error fetching cities list:', err);
-        }
-      }
-    };
     fetchBrands();
-    fetchCitiesList();
-    return () => controller.abort();
+    // Defer static city registry fetch slightly so initial brand KPIs render without contention
+    const citiesTimer = window.setTimeout(() => {
+      if (controller.signal.aborted) return;
+      cachedGet('/mentions/cities', { signal: controller.signal }, 300000)
+        .then((res) => {
+          if (res.data.success) {
+            setCitiesList(res.data.data);
+          }
+        })
+        .catch((err) => {
+          if (!axios.isCancel(err)) {
+            console.error('Error fetching cities list:', err);
+          }
+        });
+    }, 350);
+    return () => {
+      window.clearTimeout(citiesTimer);
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -406,15 +411,14 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
     };
   }, [selectedBrandId]);
 
-  // Single-request brand comparison (replaces 12-request N*2 fan-out)
+  // Single-request brand comparison (cached & loaded cleanly)
   useEffect(() => {
     if (brands.length < 2) {
       setPeerBrandStats([]);
       return;
     }
     const controller = new AbortController();
-    api
-      .get('/dashboard/comparison', { signal: controller.signal })
+    cachedGet('/dashboard/comparison', { signal: controller.signal }, 15000)
       .then((res) => {
         if (res.data?.success && Array.isArray(res.data.data)) {
           setPeerBrandStats(res.data.data);
@@ -428,8 +432,8 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
     return () => controller.abort();
   }, [brands.length, selectedBrandId]);
 
-  // Progressive dashboard loading: Priority 3 & 4 (metrics + mentions) unblock UI immediately;
-  // secondary reports & workflow stats populate asynchronously without blocking KPIs.
+  // Progressive dashboard loading: primary KPIs (metrics + mentions) load first without contention;
+  // secondary reports & workflow stats populate right after KPIs complete.
   useEffect(() => {
     if (!selectedBrandId) return;
 
@@ -442,12 +446,12 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
     const mentionsCityParam = selectedCity ? `&city=${encodeURIComponent(selectedCity)}` : '';
 
     Promise.all([
-      api.get(`/mentions/brand/${selectedBrandId}/metrics?${metricsParams.toString()}`, {
+      cachedGet(`/mentions/brand/${selectedBrandId}/metrics?${metricsParams.toString()}`, {
         signal: controller.signal,
-      }),
-      api.get(`/mentions/brand/${selectedBrandId}?limit=4${mentionsCityParam}`, {
+      }, 8000),
+      cachedGet(`/mentions/brand/${selectedBrandId}?limit=4${mentionsCityParam}`, {
         signal: controller.signal,
-      }),
+      }, 8000),
     ])
       .then(([metricsRes, mentionsRes]) => {
         if (metricsRes.data.success) setMetrics(metricsRes.data.data);
@@ -462,35 +466,33 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
         if (!controller.signal.aborted) {
           hasLoadedBrandRef.current = selectedBrandId;
           setLoading(false);
+
+          // Secondary metadata (non-blocking, fetched after primary KPIs unblock UI)
+          cachedGet(`/executive-reports/brand/${selectedBrandId}`, { signal: controller.signal }, 15000)
+            .then((reportsRes) => {
+              if (reportsRes.data.success) {
+                const reports = reportsRes.data.data || [];
+                setTotalReports(reports.length);
+                setLatestReport(reports.length > 0 ? reports[0] : null);
+              }
+            })
+            .catch(() => {});
+
+          cachedGet(`/workflows/stats/brand/${selectedBrandId}`, { signal: controller.signal }, 15000)
+            .then((statsRes) => {
+              if (statsRes.data.success && statsRes.data.data) {
+                const stats = statsRes.data.data;
+                setLastAutomationRun(stats.lastAutomationRun);
+                setAutomationStatus(stats.automationStatus);
+                setTotalAutomatedReports(stats.totalAutomatedReports);
+                setTotalAlertsSent(stats.totalAlertsSent);
+                setSuccessfulRuns(stats.successfulRuns || 0);
+                setFailedRuns(stats.failedRuns || 0);
+              }
+            })
+            .catch(() => {});
         }
       });
-
-    // Secondary metadata (non-blocking)
-    api
-      .get(`/executive-reports/brand/${selectedBrandId}`, { signal: controller.signal })
-      .then((reportsRes) => {
-        if (reportsRes.data.success) {
-          const reports = reportsRes.data.data || [];
-          setTotalReports(reports.length);
-          setLatestReport(reports.length > 0 ? reports[0] : null);
-        }
-      })
-      .catch(() => {});
-
-    api
-      .get(`/workflows/stats/brand/${selectedBrandId}`, { signal: controller.signal })
-      .then((statsRes) => {
-        if (statsRes.data.success && statsRes.data.data) {
-          const stats = statsRes.data.data;
-          setLastAutomationRun(stats.lastAutomationRun);
-          setAutomationStatus(stats.automationStatus);
-          setTotalAutomatedReports(stats.totalAutomatedReports);
-          setTotalAlertsSent(stats.totalAlertsSent);
-          setSuccessfulRuns(stats.successfulRuns || 0);
-          setFailedRuns(stats.failedRuns || 0);
-        }
-      })
-      .catch(() => {});
 
     return () => controller.abort();
   }, [selectedBrandId, selectedCity, dateRange]);
@@ -500,6 +502,8 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
     setSyncing(true);
     try {
       const res = await api.post(`/mentions/brand/${selectedBrandId}/sync`);
+      invalidateApiCache(`/mentions/brand/${selectedBrandId}`);
+      invalidateApiCache('/dashboard/comparison');
       window.dispatchEvent(new CustomEvent('refetch-notifications'));
       await backgroundRefreshData();
       const msg =
@@ -569,6 +573,9 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
         setLatitude('');
         setLongitude('');
         setShowManualModal(false);
+
+        invalidateApiCache(`/mentions/brand/${selectedBrandId}`);
+        invalidateApiCache('/dashboard/comparison');
 
         const cityParam = selectedCity ? `?city=${selectedCity}` : '';
         const mentionsCityParam = selectedCity ? `&city=${selectedCity}` : '';

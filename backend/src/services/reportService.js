@@ -282,7 +282,7 @@ export const exportReportToCSV = (report, mentions) => {
   return Buffer.from(csvContent, 'utf-8');
 };
 
-import PDFDocument from 'pdfkit';
+// PDFKit is imported lazily inside exportReportToPDF to avoid ~1.1s cold-start penalty
 
 const drawKPICard = (doc, x, y, width, height, title, value, color) => {
   doc.save();
@@ -390,7 +390,8 @@ const drawRecommendationCard = (doc, rec, index) => {
 /**
  * Transforms report data into structured readable PDF file buffer.
  */
-export const exportReportToPDF = (report) => {
+export const exportReportToPDF = async (report) => {
+  const { default: PDFDocument } = await import('pdfkit');
   return new Promise((resolve, reject) => {
     try {
       const doc = new PDFDocument({ margin: 50, bufferPages: true });

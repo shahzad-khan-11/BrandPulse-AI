@@ -242,6 +242,8 @@ brandMentionSchema.index({ brand: 1, sentiment: 1 });
 brandMentionSchema.index({ brand: 1, source: 1, publishedAt: -1 });
 brandMentionSchema.index({ brand: 1, dedupKey: 1 });
 brandMentionSchema.index({ brand: 1, isDeleted: 1, isDemo: 1, publishedAt: -1 });
+brandMentionSchema.index({ brand: 1, isDeleted: 1, isDemo: 1, source: 1, publishedAt: -1 });
+brandMentionSchema.index({ brand: 1, isDeleted: 1, 'location.city': 1 });
 brandMentionSchema.index({ brand: 1, isDeleted: 1, sentiment: 1 });
 
 const BrandMention = mongoose.model('BrandMention', brandMentionSchema);

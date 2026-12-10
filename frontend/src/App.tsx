@@ -15,6 +15,7 @@ const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
 
 const Layout = lazy(() => import('./components/Layout'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -36,9 +37,10 @@ declare global {
   }
 }
 
-const getInitialAuthView = (): 'home' | 'login' | 'register' | 'forgot' | 'reset' => {
+const getInitialAuthView = (): 'home' | 'login' | 'register' | 'forgot' | 'reset' | 'verify' => {
   const path = window.location.pathname;
   if (path.includes('reset-password')) return 'reset';
+  if (path.includes('verify-email')) return 'verify';
   return 'home';
 };
 
@@ -67,7 +69,7 @@ const AppContent: React.FC = () => {
   const { user, loading } = useAuth();
   const [activeTab, setActiveTab] = useState<string>('dashboard');
 
-  const [authView, setAuthView] = useState<'home' | 'login' | 'register' | 'forgot' | 'reset'>(
+  const [authView, setAuthView] = useState<'home' | 'login' | 'register' | 'forgot' | 'reset' | 'verify'>(
     getInitialAuthView
   );
   const [authDirection, setAuthDirection] = useState<number>(0);
@@ -76,7 +78,7 @@ const AppContent: React.FC = () => {
     clearIntroBootMask();
   }, []);
 
-  const navigateAuthView = (nextView: 'home' | 'login' | 'register' | 'forgot' | 'reset') => {
+  const navigateAuthView = (nextView: 'home' | 'login' | 'register' | 'forgot' | 'reset' | 'verify') => {
     if (authView === 'login' && nextView === 'register') {
       setAuthDirection(1);
     } else if (authView === 'register' && nextView === 'login') {
@@ -141,6 +143,13 @@ const AppContent: React.FC = () => {
             <PageTransition key="auth-reset">
               <Suspense fallback={<FullPageLoader label="Loading reset..." />}>
                 <ResetPassword onBackToLogin={() => navigateAuthView('login')} />
+              </Suspense>
+            </PageTransition>
+          )}
+          {authView === 'verify' && (
+            <PageTransition key="auth-verify">
+              <Suspense fallback={<FullPageLoader label="Verifying email..." />}>
+                <VerifyEmail onBackToLogin={() => navigateAuthView('login')} />
               </Suspense>
             </PageTransition>
           )}

@@ -278,6 +278,7 @@ export const createMention = async (req, res, next) => {
 export const getCities = async (req, res, next) => {
   try {
     const registry = getCityRegistry();
+    res.set('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
     res.json({ success: true, data: registry });
   } catch (error) {
     next(error);

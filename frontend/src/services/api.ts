@@ -2,6 +2,93 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const BACKEND_ROOT_URL = API_URL.replace(/\/api\/?$/, '');
+
+export type BackendReadinessState = 'checking' | 'waking' | 'ready' | 'db_unavailable' | 'unreachable';
+
+/**
+ * Performs a bounded, exponential-backoff readiness probe against /health/readiness
+ * to wake a sleeping Render Free instance before the user submits credentials.
+ */
+export const warmBackendReadiness = async (
+  onStatus?: (state: BackendReadinessState) => void,
+  signal?: AbortSignal
+): Promise<BackendReadinessState> => {
+  const retryDelaysMs = [0, 1500, 3000, 5000];
+  let wakingSignaled = false;
+  const wakingHintTimer =
+    typeof window !== 'undefined'
+      ? window.setTimeout(() => {
+          if (!signal?.aborted) {
+            wakingSignaled = true;
+            onStatus?.('waking');
+          }
+        }, 1200)
+      : null;
+
+  try {
+    for (let attempt = 0; attempt < retryDelaysMs.length; attempt++) {
+      if (signal?.aborted) return 'checking';
+      const delay = retryDelaysMs[attempt];
+      if (delay > 0) {
+        if (!wakingSignaled) {
+          wakingSignaled = true;
+          onStatus?.('waking');
+        }
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (signal?.aborted) return 'checking';
+      }
+
+      try {
+        const res = await axios.get(`${BACKEND_ROOT_URL}/health/readiness`, {
+          timeout: 12000,
+          signal,
+        });
+        if (res.status === 200 && res.data?.status === 'UP') {
+          onStatus?.('ready');
+          return 'ready';
+        }
+      } catch (err: any) {
+        if (axios.isCancel(err) || signal?.aborted) return 'checking';
+        const status = err?.response?.status;
+        if (status === 503 && err?.response?.data?.database?.status === 'DOWN') {
+          if (attempt === retryDelaysMs.length - 1) {
+            onStatus?.('db_unavailable');
+            return 'db_unavailable';
+          }
+        }
+      }
+    }
+
+    onStatus?.('unreachable');
+    return 'unreachable';
+  } finally {
+    if (wakingHintTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(wakingHintTimer);
+    }
+  }
+};
+
+export const formatAuthErrorMessage = (err: any, fallbackMessage: string): string => {
+  if (!err?.response) {
+    if (err?.code === 'ECONNABORTED') {
+      return 'Server took too long to respond while waking up. Please wait a few seconds and try again.';
+    }
+    return 'Unable to reach the server. Please check your connection or wait a few seconds if the backend is waking up.';
+  }
+  const status = err.response.status;
+  const data = err.response.data;
+  if (status === 503 && data?.code === 'DATABASE_DISCONNECTED') {
+    return 'Database connection is recovering. Please wait a few seconds and try again.';
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return data?.message || 'Backend service is starting up. Please wait a few seconds and retry.';
+  }
+  if (Array.isArray(data?.errors) && data.errors.length > 0 && data.errors[0]?.message) {
+    return data.errors[0].message;
+  }
+  return data?.message || fallbackMessage;
+};
 
 const api = axios.create({
   baseURL: API_URL,
